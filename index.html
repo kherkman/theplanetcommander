@@ -273,7 +273,7 @@
                         <li>Photoscanned PBR Assets, Procedural Noise, Normal, Roughness &amp; AO Maps</li>
                         <li>Parallax Occlusion Mapping (POM) &amp; Cavity Ambient Occlusion</li>
                         <li>Clearcoat Metallic Flake Shader &amp; Dynamic CubeMap Reflections</li>
-                        <li>Cascaded Soft Directional Shadows &amp; Leaf Translucency / SSS</li>
+                        <li>Cascaded Soft Directional Shadows &amp; Realistic Branching Trees (Translucency / SSS)</li>
                         <li>Live Water Ripple Simulation, Planar Reflections &amp; Caustics</li>
                         <li>Volumetric Fog, Volumetric Smoke, God Rays &amp; Heat Haze</li>
                         <li>Per-Object Motion Blur, Fresnel Rim, Emissive Bloom &amp; ACES Filmic</li>
@@ -500,7 +500,7 @@
         let joystickContainer, joystickThumb, joystickActive = false, joystickStartPos = { x: 0, y: 0 }, joystickRadius = 60, joystickInput = { x: 0, y: 0 };
 
         // =========================================================================
-        // MODERN HDR & PBR RENDERING ENGINE
+        // MODERN HDR & PBR RENDERING ENGINE (OPTIMIZED)
         // =========================================================================
         const ModernEngine = {
             initialized: false,
@@ -509,7 +509,7 @@
             cubeRenderTarget: null,
             cubeCamera: null,
             frameCounter: 0,
-            // Post-processing RenderTargets
+            // Render Targets
             mainRT: null,
             velocityRT: null,
             ssaoRT: null,
@@ -519,7 +519,7 @@
             planarReflectRT: null,
             reflectCam: null,
             waterClipPlane: new THREE.Plane(),
-            // Post-processing scenes/materials
+            // Post-processing
             postScene: null,
             postCam: null,
             postQuad: null,
@@ -531,18 +531,24 @@
             compositeMaterial: null,
             isVelocityPass: false,
             prevViewProjMatrix: new THREE.Matrix4(),
-            // Live Ripple Simulation (64x64 wave equation)
+            // Live Ripple Simulation
             rippleSize: 64,
             rippleCurr: null,
             ripplePrev: null,
             rippleData: null,
             rippleTex: null,
             // Volumetric Smoke
-            smokeGroup: null,
             smokeParticles: [],
             smokeGeometry: null,
-            smokeTime: 0,
-            // Shared Planet Shader Uniforms
+            // Shared Realistic Tree Assets & Static Scatter Lists
+            treeVariants: [],
+            treeTrunkMat: null,
+            treeLeafMat: null,
+            rockMat: null,
+            oreMat: null,
+            staticScatter: [],
+            oreScatter: [],
+            // Uniforms
             planetUniforms: null,
             waterUniforms: null,
             leafUniforms: {
@@ -555,19 +561,46 @@
                 if (this.initialized) return;
                 this.initialized = true;
 
-                // Enable Soft Directional Shadows
+                // Cap pixel ratio at 1.5 for crisp 60fps HDR performance
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+                renderer.setSize(window.innerWidth, window.innerHeight);
+
+                // Soft Directional Shadows
                 renderer.shadowMap.enabled = true;
                 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-                renderer.toneMapping = THREE.NoToneMapping; // ACES applied cleanly at end of HDR pipeline
+                renderer.toneMapping = THREE.NoToneMapping;
 
                 // 1. Procedural Photoscanned PBR Textures
                 this.generateAllTextures();
 
-                // 2. Cascaded Shadow Maps (3 cascades)
+                // 2. Realistic Branching Tree Assets (shared high-detail geometries + materials)
+                this.buildRealisticTreeAssets();
+
+                // Shared PBR Materials for Rocks & Ore
+                this.rockMat = new THREE.MeshStandardMaterial({
+                    color: planetParams.rockColor,
+                    map: this.textures.rock.albedo,
+                    normalMap: this.textures.rock.normal,
+                    roughnessMap: this.textures.rock.roughness,
+                    aoMap: this.textures.rock.ao,
+                    roughness: 0.85,
+                    metalness: 0.08
+                });
+                this.oreMat = new THREE.MeshStandardMaterial({
+                    color: planetParams.oreColor,
+                    map: this.textures.ore.albedo,
+                    normalMap: this.textures.ore.normal,
+                    roughnessMap: this.textures.ore.roughness,
+                    metalness: 0.9,
+                    roughness: 0.2,
+                    emissive: new THREE.Color(planetParams.oreColor),
+                    emissiveIntensity: 0.45
+                });
+
+                // 3. Cascaded Shadow Maps (2 optimized cascades: crisp near + wide far)
                 const cascadeConfigs = [
-                    { size: 2048, halfExt: 22, far: 450, intensity: 1.15, bias: -0.0005, nBias: 0.03 },
-                    { size: 1024, halfExt: 75, far: 700, intensity: 0.70, bias: -0.0008, nBias: 0.06 },
-                    { size: 1024, halfExt: 240, far: 1200, intensity: 0.45, bias: -0.0014, nBias: 0.12 }
+                    { size: 1024, halfExt: 24, far: 400, intensity: 1.35, bias: -0.0005, nBias: 0.03 },
+                    { size: 1024, halfExt: 150, far: 800, intensity: 0.85, bias: -0.0012, nBias: 0.09 }
                 ];
                 cascadeConfigs.forEach(cfg => {
                     const dl = new THREE.DirectionalLight(0xfff6e8, cfg.intensity);
@@ -586,8 +619,8 @@
                     this.csmLights.push(dl);
                 });
 
-                // 3. Dynamic CubeMap Reflections
-                this.cubeRenderTarget = new THREE.WebGLCubeRenderTarget(256, {
+                // 4. Dynamic CubeMap Reflections (128x128 for zero stutter)
+                this.cubeRenderTarget = new THREE.WebGLCubeRenderTarget(128, {
                     generateMipmaps: true,
                     minFilter: THREE.LinearMipmapLinearFilter,
                     type: THREE.HalfFloatType
@@ -596,15 +629,16 @@
                 scene.add(this.cubeCamera);
                 scene.environment = this.cubeRenderTarget.texture;
 
-                // 4. Planar Reflection Camera & RT
-                this.planarReflectRT = new THREE.WebGLRenderTarget(
-                    Math.max(256, Math.floor(window.innerWidth * 0.5)),
-                    Math.max(256, Math.floor(window.innerHeight * 0.5)),
-                    { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }
-                );
+                // 5. Planar Reflection Camera & RT (0.35x scale for speed)
+                const rw = Math.max(128, Math.floor(window.innerWidth * 0.35));
+                const rh = Math.max(128, Math.floor(window.innerHeight * 0.35));
+                this.planarReflectRT = new THREE.WebGLRenderTarget(rw, rh, {
+                    minFilter: THREE.LinearFilter,
+                    magFilter: THREE.LinearFilter
+                });
                 this.reflectCam = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 10000);
 
-                // 5. Ripple Simulation Buffer
+                // 6. Live Ripple Simulation Buffer
                 const N = this.rippleSize;
                 this.rippleCurr = new Float32Array(N * N);
                 this.ripplePrev = new Float32Array(N * N);
@@ -616,14 +650,11 @@
                 this.rippleTex.minFilter = THREE.LinearFilter;
                 this.rippleTex.needsUpdate = true;
 
-                // 6. Volumetric Smoke Container
-                this.smokeGroup = new THREE.Group();
                 this.smokeGeometry = new THREE.PlaneGeometry(1, 1);
 
-                // 7. HDR & Post-Processing RenderTargets & Materials
+                // 7. HDR & Post-Processing Pipeline
                 this.createPostPipeline();
 
-                // Enhance existing solar system objects (sun, moon, planet2)
                 if (sun) {
                     sun.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.5, 3.2, 1.4) });
                 }
@@ -652,7 +683,180 @@
                 }
             },
 
-            // Fast deterministic 2D noise helper for high-res procedural photoscan textures
+            // Merge multiple BufferGeometries cleanly into one draw-call geometry
+            mergeGeometries(geos, vertexColorsArr = null) {
+                let totalVerts = 0;
+                const nonIndexed = geos.map(g => g.index ? g.toNonIndexed() : g);
+                nonIndexed.forEach(g => { totalVerts += g.attributes.position.count; });
+
+                const posArr = new Float32Array(totalVerts * 3);
+                const normArr = new Float32Array(totalVerts * 3);
+                const uvArr = new Float32Array(totalVerts * 2);
+                const colArr = vertexColorsArr ? new Float32Array(totalVerts * 3) : null;
+
+                let offset = 0;
+                nonIndexed.forEach((g, idx) => {
+                    g.computeVertexNormals();
+                    const p = g.attributes.position;
+                    const n = g.attributes.normal;
+                    const u = g.attributes.uv;
+                    const c = vertexColorsArr ? vertexColorsArr[idx] : null;
+                    for (let i = 0; i < p.count; i++) {
+                        const o3 = (offset + i) * 3;
+                        const o2 = (offset + i) * 2;
+                        posArr[o3] = p.getX(i); posArr[o3 + 1] = p.getY(i); posArr[o3 + 2] = p.getZ(i);
+                        normArr[o3] = n.getX(i); normArr[o3 + 1] = n.getY(i); normArr[o3 + 2] = n.getZ(i);
+                        if (u) { uvArr[o2] = u.getX(i); uvArr[o2 + 1] = u.getY(i); }
+                        if (colArr) {
+                            // Bake subtle bottom-to-top AO gradient into foliage lobes
+                            const ao = c ? c(p.getX(i), p.getY(i), p.getZ(i)) : 1.0;
+                            colArr[o3] = ao; colArr[o3 + 1] = ao; colArr[o3 + 2] = ao;
+                        }
+                    }
+                    offset += p.count;
+                });
+
+                const merged = new THREE.BufferGeometry();
+                merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+                merged.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+                merged.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+                if (colArr) merged.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+                return merged;
+            },
+
+            buildRealisticTreeAssets() {
+                this.treeTrunkMat = new THREE.MeshStandardMaterial({
+                    color: planetParams.trunkColor,
+                    map: this.textures.bark.albedo,
+                    normalMap: this.textures.bark.normal,
+                    roughnessMap: this.textures.bark.roughness,
+                    aoMap: this.textures.bark.ao,
+                    roughness: 0.92,
+                    metalness: 0.02
+                });
+                this.treeLeafMat = this.createTranslucentLeafMaterial(planetParams.leavesColor, true);
+
+                // --- Variant 0: Realistic Conifer / Alpine Spruce ---
+                const coniferTrunkGeos = [];
+                const tSeg1 = new THREE.CylinderGeometry(0.18, 0.34, 2.2, 7);
+                tSeg1.translate(0, 1.1, 0);
+                coniferTrunkGeos.push(tSeg1);
+                const tSeg2 = new THREE.CylinderGeometry(0.06, 0.19, 3.0, 7);
+                tSeg2.rotateZ(0.04);
+                tSeg2.translate(0.05, 3.5, 0);
+                coniferTrunkGeos.push(tSeg2);
+                // 4 exposed root flares
+                for (let r = 0; r < 4; r++) {
+                    const ang = (r / 4) * Math.PI * 2 + 0.3;
+                    const root = new THREE.CylinderGeometry(0.06, 0.16, 0.8, 5);
+                    root.rotateZ(0.65);
+                    root.rotateY(ang);
+                    root.translate(Math.cos(ang) * 0.28, 0.2, -Math.sin(ang) * 0.28);
+                    coniferTrunkGeos.push(root);
+                }
+
+                const coniferLeafGeos = [];
+                const coniferColFns = [];
+                const tiers = [
+                    { y: 2.0, r: 1.55, count: 5, scaleY: 0.45 },
+                    { y: 2.8, r: 1.25, count: 5, scaleY: 0.45 },
+                    { y: 3.6, r: 0.98, count: 4, scaleY: 0.48 },
+                    { y: 4.35, r: 0.68, count: 4, scaleY: 0.52 },
+                    { y: 5.0, r: 0.42, count: 1, scaleY: 0.85 }
+                ];
+                tiers.forEach((tier, tIdx) => {
+                    for (let b = 0; b < tier.count; b++) {
+                        const ang = (b / tier.count) * Math.PI * 2 + tIdx * 0.7;
+                        const bough = new THREE.IcosahedronGeometry(tier.count === 1 ? 0.55 : 0.62 * (1 - tIdx * 0.1), 1);
+                        const pos = bough.attributes.position;
+                        for (let k = 0; k < pos.count; k++) {
+                            const vx = pos.getX(k), vy = pos.getY(k), vz = pos.getZ(k);
+                            const jit = 0.82 + 0.36 * this.hash2(vx * 7 + b, vz * 11 + tIdx, 13);
+                            pos.setXYZ(k, vx * 1.35 * jit, vy * tier.scaleY * jit, vz * 0.95 * jit);
+                        }
+                        if (tier.count > 1) {
+                            bough.rotateZ(-0.28); // Natural drooping pine bough
+                            bough.rotateY(ang);
+                            bough.translate(Math.cos(ang) * (tier.r * 0.58), tier.y, -Math.sin(ang) * (tier.r * 0.58));
+                        } else {
+                            bough.translate(0.05, tier.y, 0);
+                        }
+                        coniferLeafGeos.push(bough);
+                        coniferColFns.push((px, py, pz) => {
+                            const rad = Math.sqrt(px * px + pz * pz);
+                            return Math.min(1.0, 0.48 + 0.25 * (py / 5.5) + 0.35 * (rad / 1.8));
+                        });
+                    }
+                });
+
+                // --- Variant 1: Realistic Broadleaf / Oak Tree ---
+                const oakTrunkGeos = [];
+                const oMain = new THREE.CylinderGeometry(0.24, 0.42, 2.3, 8);
+                oMain.translate(0, 1.15, 0);
+                oakTrunkGeos.push(oMain);
+                for (let r = 0; r < 4; r++) {
+                    const ang = (r / 4) * Math.PI * 2;
+                    const root = new THREE.CylinderGeometry(0.07, 0.18, 0.9, 5);
+                    root.rotateZ(0.72);
+                    root.rotateY(ang);
+                    root.translate(Math.cos(ang) * 0.32, 0.22, -Math.sin(ang) * 0.32);
+                    oakTrunkGeos.push(root);
+                }
+                const branchConfigs = [
+                    { tilt: 0.62, rotY: 0.2, len: 1.7, r1: 0.11, r2: 0.20 },
+                    { tilt: 0.58, rotY: 1.9, len: 1.8, r1: 0.10, r2: 0.19 },
+                    { tilt: 0.65, rotY: 3.6, len: 1.6, r1: 0.11, r2: 0.18 },
+                    { tilt: 0.48, rotY: 5.1, len: 1.7, r1: 0.10, r2: 0.18 }
+                ];
+                const oakLeafGeos = [];
+                const oakColFns = [];
+                branchConfigs.forEach((bc, bIdx) => {
+                    const br = new THREE.CylinderGeometry(bc.r1, bc.r2, bc.len, 6);
+                    br.translate(0, bc.len * 0.5, 0);
+                    br.rotateZ(bc.tilt);
+                    br.rotateY(bc.rotY);
+                    br.translate(0, 2.0, 0);
+                    oakTrunkGeos.push(br);
+
+                    // 2 organic foliage lobes per branch + 1 crown top
+                    for (let l = 0; l < 2; l++) {
+                        const lobe = new THREE.IcosahedronGeometry(0.95 - l * 0.18, 1);
+                        const pos = lobe.attributes.position;
+                        for (let k = 0; k < pos.count; k++) {
+                            const vx = pos.getX(k), vy = pos.getY(k), vz = pos.getZ(k);
+                            const jit = 0.78 + 0.42 * this.hash2(vx * 9 + bIdx, vy * 7 + l, 42);
+                            pos.setXYZ(k, vx * 1.15 * jit, vy * 0.78 * jit, vz * 1.15 * jit);
+                        }
+                        const dist = 0.95 + l * 0.42;
+                        const ang = bc.rotY + (l - 0.5) * 0.45;
+                        lobe.translate(-Math.sin(bc.tilt) * Math.cos(ang) * dist, 2.8 + l * 0.45, Math.sin(bc.tilt) * Math.sin(ang) * dist);
+                        oakLeafGeos.push(lobe);
+                        oakColFns.push((px, py, pz) => Math.min(1.0, 0.42 + 0.35 * ((py - 2.0) / 2.2) + 0.25 * Math.min(1, Math.sqrt(px*px + pz*pz) / 1.5)));
+                    }
+                });
+                const crownTop = new THREE.IcosahedronGeometry(1.15, 1);
+                const cPos = crownTop.attributes.position;
+                for (let k = 0; k < cPos.count; k++) {
+                    const vx = cPos.getX(k), vy = cPos.getY(k), vz = cPos.getZ(k);
+                    const jit = 0.8 + 0.38 * this.hash2(vx * 5, vz * 7, 91);
+                    cPos.setXYZ(k, vx * 1.2 * jit, vy * 0.75 * jit, vz * 1.2 * jit);
+                }
+                crownTop.translate(0, 3.85, 0);
+                oakLeafGeos.push(crownTop);
+                oakColFns.push((px, py) => Math.min(1.0, 0.55 + 0.45 * ((py - 3.0) / 1.6)));
+
+                this.treeVariants = [
+                    {
+                        trunkGeo: this.mergeGeometries(coniferTrunkGeos),
+                        leafGeo: this.mergeGeometries(coniferLeafGeos, coniferColFns)
+                    },
+                    {
+                        trunkGeo: this.mergeGeometries(oakTrunkGeos),
+                        leafGeo: this.mergeGeometries(oakLeafGeos, oakColFns)
+                    }
+                ];
+            },
+
             hash2(x, y, seed) {
                 const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
                 return n - Math.floor(n);
@@ -733,7 +937,6 @@
                     }
                 }
 
-                // Sobel normal generation from heightfield
                 const strength = 3.8;
                 for (let y = 0; y < size; y++) {
                     const ym = (y - 1 + size) % size;
@@ -767,7 +970,7 @@
                     const tex = new THREE.CanvasTexture(canvas);
                     tex.wrapS = THREE.RepeatWrapping;
                     tex.wrapT = THREE.RepeatWrapping;
-                    tex.anisotropy = 8;
+                    tex.anisotropy = 4;
                     if (isSRGB) tex.colorSpace = THREE.SRGBColorSpace;
                     return tex;
                 };
@@ -783,58 +986,47 @@
 
             generateAllTextures() {
                 const sz = 256;
-                // Sand photoscan: wind ripples + fine mineral grain + pebbles
                 this.textures.sand = this.buildPBRTextureSet(sz, 1, (u, v, s) => {
-                    const n1 = this.fbmTile(u, v, 8, 5, s);
-                    const grain = this.fbmTile(u, v, 32, 3, s + 99);
+                    const n1 = this.fbmTile(u, v, 8, 4, s);
+                    const grain = this.fbmTile(u, v, 32, 2, s + 99);
                     const ripple = Math.sin(u * Math.PI * 16 + n1 * 4.5) * 0.5 + 0.5;
                     const h = ripple * 0.55 + n1 * 0.35 + grain * 0.1;
                     const shade = 0.78 + h * 0.32;
                     return { r: 0.85 * shade, g: 0.78 * shade, b: 0.58 * shade, h, rough: 0.35 + grain * 0.4, ao: 0.65 + h * 0.35 };
                 });
-
-                // Grass/Moss photoscan: lush organic tufts + soil crevices
                 this.textures.grass = this.buildPBRTextureSet(sz, 2, (u, v, s) => {
                     const macro = this.fbmTile(u, v, 6, 4, s);
-                    const blade = this.fbmTile(u, v, 24, 4, s + 31);
+                    const blade = this.fbmTile(u, v, 24, 3, s + 31);
                     const crack = Math.abs(this.fbmTile(u, v, 10, 3, s + 71) - 0.5) * 2.0;
                     const h = blade * 0.6 + macro * 0.25 + crack * 0.15;
                     const ao = 0.45 + 0.55 * Math.pow(h, 0.75);
                     return { r: (0.42 + macro * 0.2) * ao, g: (0.68 + blade * 0.25) * ao, b: (0.28 + macro * 0.12) * ao, h, rough: 0.65 + (1 - blade) * 0.3, ao };
                 });
-
-                // Rock cliff photoscan: fractured basalt/granite + mineral veins + crevices
                 this.textures.rock = this.buildPBRTextureSet(sz, 3, (u, v, s) => {
-                    const strata = this.fbmTile(u * 0.5, v * 2.0, 8, 5, s);
-                    const ridge = 1.0 - Math.abs(this.fbmTile(u, v, 12, 4, s + 44) - 0.5) * 2.0;
-                    const grit = this.fbmTile(u, v, 32, 3, s + 88);
+                    const strata = this.fbmTile(u * 0.5, v * 2.0, 8, 4, s);
+                    const ridge = 1.0 - Math.abs(this.fbmTile(u, v, 12, 3, s + 44) - 0.5) * 2.0;
+                    const grit = this.fbmTile(u, v, 32, 2, s + 88);
                     const h = ridge * 0.55 + strata * 0.35 + grit * 0.1;
                     const ao = 0.3 + 0.7 * Math.pow(h, 1.15);
                     const c = (0.42 + strata * 0.28 + grit * 0.1) * ao;
                     return { r: c * 1.02, g: c, b: c * 0.98, h, rough: 0.72 + grit * 0.25, ao };
                 });
-
-                // Snow/Glacier photoscan: sculpted wind crust + crystalline sparkle
                 this.textures.snow = this.buildPBRTextureSet(sz, 4, (u, v, s) => {
-                    const drift = this.fbmTile(u, v, 6, 4, s);
-                    const crust = this.fbmTile(u, v, 20, 3, s + 55);
+                    const drift = this.fbmTile(u, v, 6, 3, s);
+                    const crust = this.fbmTile(u, v, 20, 2, s + 55);
                     const h = drift * 0.7 + crust * 0.3;
                     const ao = 0.75 + 0.25 * h;
                     return { r: 0.93 * ao, g: 0.96 * ao, b: 1.0 * ao, h, rough: 0.25 + crust * 0.35, ao };
                 });
-
-                // Bark photoscan
                 this.textures.bark = this.buildPBRTextureSet(sz, 5, (u, v, s) => {
-                    const furrow = 1.0 - Math.abs(this.fbmTile(u * 2.0, v * 0.5, 12, 4, s) - 0.5) * 2.0;
-                    const detail = this.fbmTile(u, v, 24, 3, s + 19);
+                    const furrow = 1.0 - Math.abs(this.fbmTile(u * 2.0, v * 0.5, 12, 3, s) - 0.5) * 2.0;
+                    const detail = this.fbmTile(u, v, 24, 2, s + 19);
                     const h = furrow * 0.7 + detail * 0.3;
                     const ao = 0.35 + 0.65 * h;
                     return { r: 0.45 * ao, g: 0.31 * ao, b: 0.20 * ao, h, rough: 0.85, ao };
                 });
-
-                // Gold Ore Vein photoscan
                 this.textures.ore = this.buildPBRTextureSet(sz, 6, (u, v, s) => {
-                    const host = this.fbmTile(u, v, 10, 4, s);
+                    const host = this.fbmTile(u, v, 10, 3, s);
                     const vein = Math.max(0, 1.0 - Math.abs(this.fbmTile(u, v, 8, 3, s + 77) - 0.5) * 9.0);
                     const h = host * 0.6 + vein * 0.4;
                     const ao = 0.4 + 0.6 * host;
@@ -847,10 +1039,8 @@
                         ao
                     };
                 });
-
-                // Brushed Armor / Architecture panel
                 this.textures.metal = this.buildPBRTextureSet(sz, 7, (u, v, s) => {
-                    const brush = this.fbmTile(u * 0.25, v * 4.0, 16, 3, s);
+                    const brush = this.fbmTile(u * 0.25, v * 4.0, 16, 2, s);
                     const panel = (Math.abs((u * 4) % 1 - 0.5) > 0.47 || Math.abs((v * 4) % 1 - 0.5) > 0.47) ? 0.25 : 0.85;
                     const h = panel * 0.75 + brush * 0.25;
                     return { r: 0.75 * h, g: 0.78 * h, b: 0.82 * h, h, rough: panel < 0.5 ? 0.7 : 0.22 + brush * 0.15, ao: panel < 0.5 ? 0.4 : 0.95 };
@@ -885,7 +1075,6 @@
                     uSandNorm: { value: this.textures.sand.normal },
                     uGrassNorm: { value: this.textures.grass.normal },
                     uRockNorm: { value: this.textures.rock.normal },
-                    uSnowNorm: { value: this.textures.snow.normal },
                     uRockHeight: { value: this.textures.rock.height },
                     uRockAO: { value: this.textures.rock.ao },
                     uRippleTex: { value: this.rippleTex },
@@ -902,7 +1091,7 @@
                 });
 
                 const uniforms = this.planetUniforms;
-                mat.customProgramCacheKey = () => 'modern_planet_pbr_pom_v1';
+                mat.customProgramCacheKey = () => 'modern_planet_pbr_pom_v2';
                 mat.onBeforeCompile = (shader) => {
                     Object.assign(shader.uniforms, uniforms);
 
@@ -914,13 +1103,26 @@
                             varying vec3 vLocalPos;
                             varying vec3 vObjNormal;
                             varying vec3 vWorldPos;
+                            varying vec3 vWorldNormal;
+                            varying vec3 vViewDirObj;
+                            varying vec3 vViewAxisX;
+                            varying vec3 vViewAxisY;
+                            varying vec3 vViewAxisZ;
                         `)
                         .replace('#include <begin_vertex>', `
                             #include <begin_vertex>
                             vHeight = height;
                             vLocalPos = position;
                             vObjNormal = normalize(normal);
-                            vWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;
+                            vec4 wp = modelMatrix * vec4(position, 1.0);
+                            vWorldPos = wp.xyz;
+                            vWorldNormal = normalize(mat3(modelMatrix) * normal);
+                            vec3 vdWorld = normalize(cameraPosition - wp.xyz);
+                            mat3 mm = mat3(modelMatrix);
+                            vViewDirObj = normalize(vec3(dot(mm[0], vdWorld), dot(mm[1], vdWorld), dot(mm[2], vdWorld)));
+                            vViewAxisX = normalize((modelViewMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
+                            vViewAxisY = normalize((modelViewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+                            vViewAxisZ = normalize((modelViewMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz);
                         `);
 
                     shader.fragmentShader = shader.fragmentShader
@@ -930,7 +1132,7 @@
                             uniform float uWaterLevel, uSnowLevel, uTime, uPlanetRadius, uMoonReflection, uStarlight;
                             uniform vec3 uSunPos, uMoonPos;
                             uniform sampler2D uSandTex, uGrassTex, uRockTex, uSnowTex;
-                            uniform sampler2D uSandNorm, uGrassNorm, uRockNorm, uSnowNorm;
+                            uniform sampler2D uSandNorm, uGrassNorm, uRockNorm;
                             uniform sampler2D uRockHeight, uRockAO, uRippleTex;
                             uniform vec3 uTowerLightsPos[10];
                             uniform float uTowerLightsPower[10];
@@ -939,24 +1141,25 @@
                             varying vec3 vLocalPos;
                             varying vec3 vObjNormal;
                             varying vec3 vWorldPos;
+                            varying vec3 vWorldNormal;
+                            varying vec3 vViewDirObj;
+                            varying vec3 vViewAxisX;
+                            varying vec3 vViewAxisY;
+                            varying vec3 vViewAxisZ;
 
-                            // Procedural Caustics Pattern
                             float causticPattern(vec2 uv, float t) {
                                 vec2 p = mod(uv * 6.283185, 6.283185) - 250.0;
                                 vec2 i = p;
                                 float c = 1.0;
-                                float inten = 0.005;
-                                for (int n = 0; n < 3; n++) {
+                                for (int n = 0; n < 2; n++) {
                                     float ft = t * (1.0 - (3.5 / float(n + 1)));
                                     i = p + vec2(cos(ft - i.x) + sin(ft + i.y), sin(ft - i.y) + cos(ft + i.x));
-                                    c += 1.0 / length(vec2(p.x / (sin(i.x + ft) / inten), p.y / (cos(i.y + ft) / inten)));
+                                    c += 1.0 / length(vec2(p.x / (sin(i.x + ft) / 0.005), p.y / (cos(i.y + ft) / 0.005)));
                                 }
-                                c /= 3.0;
-                                c = 1.17 - pow(c, 1.4);
-                                return pow(abs(c), 7.0);
+                                c = 1.17 - pow(c / 2.0, 1.4);
+                                return pow(abs(c), 6.0);
                             }
 
-                            // Triplanar sampling helper
                             vec4 sampleTriplanar(sampler2D tex, vec3 p, vec3 w, float scale, vec2 pomShift) {
                                 vec4 x = texture2D(tex, p.yz * scale + pomShift);
                                 vec4 y = texture2D(tex, p.xz * scale + pomShift);
@@ -964,23 +1167,21 @@
                                 return x * w.x + y * w.y + z * w.z;
                             }
 
-                            // Triplanar Parallax Occlusion Mapping (POM)
-                            vec2 computeTriplanarPOM(vec3 localPos, vec3 w, vec3 viewDirObj, float scale, out float pomAO) {
-                                const int STEPS = 7;
+                            // Fast Dominant-Axis 5-Step Parallax Occlusion Mapping (POM)
+                            vec2 computeFastPOM(vec3 localPos, vec3 w, vec3 viewDirObj, float scale, out float pomAO) {
+                                const int STEPS = 5;
                                 float layerDepth = 1.0 / float(STEPS);
                                 float currLayer = 0.0;
-                                vec2 viewProj = (viewDirObj.xz * w.y + viewDirObj.yz * w.x + viewDirObj.xy * w.z);
-                                vec2 P = viewProj * 0.045;
+                                vec2 domUV = w.y > w.x ? (w.y > w.z ? localPos.xz : localPos.xy) : (w.x > w.z ? localPos.yz : localPos.xy);
+                                vec2 viewProj = w.y > w.x ? (w.y > w.z ? viewDirObj.xz : viewDirObj.xy) : (w.x > w.z ? viewDirObj.yz : viewDirObj.xy);
+                                vec2 P = viewProj * 0.042;
                                 vec2 deltaUV = P / float(STEPS);
                                 vec2 currUV = vec2(0.0);
-                                float currH = sampleTriplanar(uRockHeight, localPos, w, scale, currUV).r;
+                                float currH = textureLod(uRockHeight, domUV * scale, 0.0).r;
                                 for (int i = 0; i < STEPS; i++) {
                                     if (currLayer >= (1.0 - currH)) break;
                                     currUV -= deltaUV;
-                                    vec4 xh = textureLod(uRockHeight, localPos.yz * scale + currUV, 0.0);
-                                    vec4 yh = textureLod(uRockHeight, localPos.xz * scale + currUV, 0.0);
-                                    vec4 zh = textureLod(uRockHeight, localPos.xy * scale + currUV, 0.0);
-                                    currH = (xh.r * w.x + yh.r * w.y + zh.r * w.z);
+                                    currH = textureLod(uRockHeight, domUV * scale + currUV, 0.0).r;
                                     currLayer += layerDepth;
                                 }
                                 pomAO = mix(0.45, 1.0, currH);
@@ -993,10 +1194,8 @@
                             triW /= max(dot(triW, vec3(1.0)), 0.0001);
                             float texScale = 0.12;
 
-                            vec3 viewDirWorld = normalize(cameraPosition - vWorldPos);
-                            vec3 viewDirObj = normalize((transpose(mat3(modelMatrix)) * viewDirWorld));
                             float pomAO = 1.0;
-                            vec2 pomShift = computeTriplanarPOM(vLocalPos, triW, viewDirObj, texScale, pomAO);
+                            vec2 pomShift = computeFastPOM(vLocalPos, triW, normalize(vViewDirObj), texScale, pomAO);
 
                             vec3 sandTex = sampleTriplanar(uSandTex, vLocalPos, triW, texScale, pomShift).rgb * (uSandColor * 1.35);
                             vec3 grassTex = sampleTriplanar(uGrassTex, vLocalPos, triW, texScale, pomShift).rgb * (uGrassColor * 1.55);
@@ -1007,7 +1206,6 @@
                             float grassMix = smoothstep(uWaterLevel - 0.4, uWaterLevel + 0.45, vHeight);
                             vec3 baseCol = mix(sandTex, grassTex, grassMix);
 
-                            // Steep slopes expose fractured photoscanned rock cliffs
                             float slope = 1.0 - max(0.0, dot(vObjNormal, normalize(vLocalPos)));
                             float rockMix = smoothstep(0.16, 0.45, slope);
                             baseCol = mix(baseCol, rockTex, rockMix);
@@ -1015,12 +1213,10 @@
                             float snowMix = smoothstep(uSnowLevel - 0.45, uSnowLevel + 0.35, vHeight) * (1.0 - rockMix * 0.65);
                             baseCol = mix(baseCol, snowTex, snowMix);
 
-                            // Ambient Occlusion darkens every gap & terrain valley
                             float valleyAO = smoothstep(-1.4, 0.6, vHeight) * 0.35 + 0.65;
                             float totalAO = valleyAO * pomAO * mix(0.55, 1.0, texAO);
                             baseCol *= totalAO;
 
-                            // Underwater caustics ripple on submerged terrain
                             float alt = length(vLocalPos) - uPlanetRadius;
                             if (alt < 0.22) {
                                 float depthFactor = clamp((0.22 - alt) * 1.5, 0.0, 1.0);
@@ -1051,12 +1247,12 @@
                             vec3 nG = texture2D(uGrassNorm, vLocalPos.xz * nScale).xyz * 2.0 - 1.0;
                             vec3 nR = texture2D(uRockNorm, vLocalPos.xy * nScale).xyz * 2.0 - 1.0;
                             vec3 nPerturbObj = vec3(0.0, nS.y, nS.x) * nTriW.x + vec3(nG.x, 0.0, nG.y) * nTriW.y + vec3(nR.x, nR.y, 0.0) * nTriW.z;
-                            vec3 worldN = normalize(mat3(modelMatrix) * normalize(vObjNormal + nPerturbObj * 0.55));
-                            normal = normalize(mat3(viewMatrix) * worldN);
+                            vec3 nObj = normalize(vObjNormal + nPerturbObj * 0.55);
+                            normal = normalize(nObj.x * vViewAxisX + nObj.y * vViewAxisY + nObj.z * vViewAxisZ);
                         `)
                         .replace('#include <emissivemap_fragment>', `
                             #include <emissivemap_fragment>
-                            vec3 wN = normalize(mat3(modelMatrix) * vObjNormal);
+                            vec3 wN = normalize(vWorldNormal);
                             vec3 sunDir = normalize(uSunPos - vWorldPos);
                             vec3 vDir = normalize(cameraPosition - vWorldPos);
 
@@ -1066,12 +1262,12 @@
                             float wrapSun = max(0.0, (dot(wN, sunDir) + 0.35) / 1.35);
                             totalEmissiveRadiance += diffuseColor.rgb * vec3(0.75, 0.9, 1.15) * sssMask * (backScatter * 0.45 + wrapSun * 0.08);
 
-                            // Fresnel Rim Light (Atmospheric Horizon Glow)
+                            // Fresnel Rim Light
                             float fresnelRim = pow(1.0 - max(dot(wN, vDir), 0.0), 4.0);
                             float sunLitSide = smoothstep(-0.35, 0.55, dot(wN, sunDir));
                             totalEmissiveRadiance += vec3(0.25, 0.65, 1.0) * fresnelRim * (0.18 + 0.85 * sunLitSide);
 
-                            // Moon Bounce Illumination
+                            // Moon Bounce
                             vec3 moonDir = normalize(uMoonPos - vWorldPos);
                             float moonDiff = max(0.0, dot(wN, moonDir));
                             totalEmissiveRadiance += diffuseColor.rgb * vec3(0.35, 0.45, 0.85) * moonDiff * uMoonReflection * 0.35;
@@ -1135,13 +1331,13 @@
                             vec2 p = mod(uv * 6.28318, 6.28318) - 250.0;
                             vec2 i = p;
                             float c = 1.0;
-                            for (int n = 0; n < 3; n++) {
+                            for (int n = 0; n < 2; n++) {
                                 float ft = t * (1.0 - (3.5 / float(n + 1)));
                                 i = p + vec2(cos(ft - i.x) + sin(ft + i.y), sin(ft - i.y) + cos(ft + i.x));
                                 c += 1.0 / length(vec2(p.x / (sin(i.x + ft) / 0.005), p.y / (cos(i.y + ft) / 0.005)));
                             }
-                            c = 1.17 - pow(c / 3.0, 1.4);
-                            return pow(abs(c), 8.0);
+                            c = 1.17 - pow(c / 2.0, 1.4);
+                            return pow(abs(c), 7.0);
                         }
 
                         void main() {
@@ -1149,7 +1345,6 @@
                             vec3 V = normalize(cameraPosition - vWorldPos);
                             vec3 L = normalize(uSunPos - vWorldPos);
 
-                            // Live 2D ripple simulation + dual capillary wave normals
                             vec2 rippleUV = vLocalPos.xz * 0.025 + 0.5;
                             float eps = 1.0 / 64.0;
                             float rC = texture2D(uRippleTex, rippleUV).r;
@@ -1165,26 +1360,21 @@
                             float dV = (rZ - rC) * 4.5 + w2 * 0.08 - w1 * 0.05;
                             N = normalize(N + tangent * dU + bitangent * dV);
 
-                            // Fresnel
                             float NdotV = max(dot(N, V), 0.0);
                             float fresnel = mix(0.05, 0.96, pow(1.0 - NdotV, 4.0));
 
-                            // Planar Reflection UV + Ripple Distortion
-                            vec2 reflUV = (vReflectCoord.xy / max(vReflectCoord.w, 0.0001)) * 0.5 + 0.5;
+                            vec2 reflUV = (vReflectCoord.xy / max(abs(vReflectCoord.w), 0.0001)) * 0.5 + 0.5;
                             reflUV = clamp(reflUV + vec2(dU, dV) * 0.09, 0.002, 0.998);
                             vec3 planarCol = texture2D(uPlanarReflectTex, reflUV).rgb;
 
-                            // Dynamic CubeMap Reflection fallback/blend
                             vec3 R = reflect(-V, N);
                             vec3 envCol = textureCube(uEnvMap, R).rgb;
                             vec3 reflectCol = mix(envCol, planarCol, 0.72);
 
-                            // Water Caustics Ripple + Deep Refraction
                             float sunLit = max(0.0, dot(normalize(vWorldNormal), L));
                             float caust = waveCaustic(vLocalPos.xz * 0.08 + vec2(dU, dV) * 0.4, uTime * 0.7);
                             vec3 deepWater = uWaterColor * (0.15 + 0.85 * sunLit) + vec3(0.25, 0.75, 0.95) * caust * (0.35 + 0.65 * sunLit);
 
-                            // Crisp Sun Specular Glint
                             vec3 H = normalize(L + V);
                             float spec = pow(max(dot(N, H), 0.0), 180.0) * 3.5;
 
@@ -1197,7 +1387,7 @@
             },
 
             createModernAtmosphere() {
-                const geom = new THREE.SphereGeometry(planetParams.radius * 1.11, 96, 96);
+                const geom = new THREE.SphereGeometry(planetParams.radius * 1.11, 64, 64);
                 const mat = new THREE.ShaderMaterial({
                     uniforms: {
                         uSunPos: { value: new THREE.Vector3(0, 0, 0) },
@@ -1239,7 +1429,6 @@
                 return mesh;
             },
 
-            // Clearcoat Flake Material for Robot, Vehicles, and Trade Center
             createClearcoatFlakeMaterial(colorHex, options = {}) {
                 const mat = new THREE.MeshPhysicalMaterial({
                     color: colorHex,
@@ -1274,18 +1463,18 @@
                 return mat;
             },
 
-            // Leaf Translucency & Subsurface Scattering Material
-            createTranslucentLeafMaterial(colorHex) {
+            createTranslucentLeafMaterial(colorHex, useVertexColors = false) {
                 const mat = new THREE.MeshStandardMaterial({
                     color: colorHex,
                     roughness: 0.65,
                     metalness: 0.02,
                     normalMap: this.textures.grass.normal,
                     aoMap: this.textures.grass.ao,
+                    vertexColors: useVertexColors,
                     envMapIntensity: 0.5
                 });
                 const leafUniforms = this.leafUniforms;
-                mat.customProgramCacheKey = () => 'modern_leaf_translucency_v1';
+                mat.customProgramCacheKey = () => useVertexColors ? 'modern_leaf_translucency_vc_v1' : 'modern_leaf_translucency_v1';
                 mat.onBeforeCompile = (shader) => {
                     shader.uniforms.uSunPos = leafUniforms.uSunPos;
                     shader.vertexShader = shader.vertexShader
@@ -1305,7 +1494,6 @@
                 return mat;
             },
 
-            // Live 2D Water Ripple Simulation
             addWaterRipple(localPos, strength = 0.6) {
                 if (!this.initialized || !planet) return;
                 const N = this.rippleSize;
@@ -1316,13 +1504,12 @@
                 this.rippleCurr[gy * N + gx] = Math.min(1.5, Math.max(-1.5, this.rippleCurr[gy * N + gx] + strength));
             },
 
-            stepRipples(deltaTime) {
+            stepRipples() {
                 const N = this.rippleSize;
                 const curr = this.rippleCurr;
                 const prev = this.ripplePrev;
                 const damping = 0.96;
 
-                // Gentle ambient raindrop/swell disturbances
                 if (Math.random() < 0.35) {
                     const rx = 1 + Math.floor(Math.random() * (N - 2));
                     const ry = 1 + Math.floor(Math.random() * (N - 2));
@@ -1341,7 +1528,6 @@
                     }
                 }
 
-                // Swap
                 this.rippleCurr = prev;
                 this.ripplePrev = curr;
 
@@ -1356,10 +1542,9 @@
                 this.rippleTex.needsUpdate = true;
             },
 
-            // Volumetric Smoke System
             emitSmoke(localPos, colorHex = 0x888888, size = 1.6, life = 1.8, isHot = false) {
                 if (!this.initialized || !planet) return;
-                if (this.smokeParticles.length > 90) return;
+                if (this.smokeParticles.length > 75) return;
 
                 const mat = new THREE.ShaderMaterial({
                     transparent: true,
@@ -1368,8 +1553,7 @@
                         uTime: { value: Math.random() * 100 },
                         uLifeRatio: { value: 1.0 },
                         uColor: { value: new THREE.Color(colorHex) },
-                        uHot: { value: isHot ? 1.0 : 0.0 },
-                        uSunDir: { value: new THREE.Vector3(0, 1, 0) }
+                        uHot: { value: isHot ? 1.0 : 0.0 }
                     },
                     vertexShader: `
                         varying vec2 vUv;
@@ -1380,7 +1564,7 @@
                     `,
                     fragmentShader: `
                         uniform float uTime, uLifeRatio, uHot;
-                        uniform vec3 uColor, uSunDir;
+                        uniform vec3 uColor;
                         varying vec2 vUv;
                         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
                         float noise(vec2 p) {
@@ -1391,7 +1575,7 @@
                         }
                         float fbm(vec2 p) {
                             float v = 0.0, a = 0.5;
-                            for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.05; a *= 0.5; }
+                            for (int i = 0; i < 3; i++) { v += a * noise(p); p *= 2.05; a *= 0.5; }
                             return v;
                         }
                         void main() {
@@ -1400,7 +1584,6 @@
                             if (dist > 1.0) discard;
                             float n = fbm(vUv * 3.5 + vec2(uTime * 0.4, -uTime * 0.3));
                             float density = smoothstep(1.0, 0.15, dist + (n - 0.5) * 0.55) * uLifeRatio;
-                            // Volumetric top-lit scatter + hot ember core
                             float sunLit = 0.55 + 0.45 * clamp(centered.y * 0.5 + 0.5, 0.0, 1.0);
                             vec3 ember = vec3(2.8, 0.9, 0.2) * uHot * pow(max(0.0, 1.0 - dist), 2.5) * uLifeRatio;
                             vec3 col = uColor * sunLit + ember;
@@ -1444,8 +1627,10 @@
             },
 
             createPostPipeline() {
-                const w = window.innerWidth;
-                const h = window.innerHeight;
+                const sz = new THREE.Vector2();
+                renderer.getDrawingBufferSize(sz);
+                const w = Math.max(2, sz.x);
+                const h = Math.max(2, sz.y);
                 const hw = Math.max(2, Math.floor(w * 0.5));
                 const hh = Math.max(2, Math.floor(h * 0.5));
 
@@ -1457,7 +1642,7 @@
                     magFilter: THREE.LinearFilter,
                     depthTexture: depthTex
                 });
-                this.velocityRT = new THREE.WebGLRenderTarget(w, h, {
+                this.velocityRT = new THREE.WebGLRenderTarget(hw, hh, {
                     type: THREE.HalfFloatType,
                     minFilter: THREE.LinearFilter,
                     magFilter: THREE.LinearFilter
@@ -1474,7 +1659,6 @@
 
                 const quadVert = `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
-                // Per-Object Velocity Pass Material
                 this.velocityMaterial = new THREE.ShaderMaterial({
                     uniforms: {
                         uPrevViewProj: { value: new THREE.Matrix4() },
@@ -1500,24 +1684,21 @@
                             vec2 prevNDC = vPrevClip.xy / max(abs(vPrevClip.w), 0.0001);
                             vec2 vel = (currNDC - prevNDC) * 0.5;
                             float len = length(vel);
-                            if (len > 0.05) vel = vel / len * 0.05;
+                            if (len > 0.04) vel = vel / len * 0.04;
                             gl_FragColor = vec4(vel, 0.0, 1.0);
                         }
                     `
                 });
 
-                // SSAO Pass Material (Ambient Occlusion darkens every gap)
                 this.ssaoMaterial = new THREE.ShaderMaterial({
                     uniforms: {
                         tDepth: { value: this.mainRT.depthTexture },
-                        uResolution: { value: new THREE.Vector2(w, h) },
                         uNear: { value: camera.near },
                         uFar: { value: camera.far }
                     },
                     vertexShader: quadVert,
                     fragmentShader: `
                         uniform sampler2D tDepth;
-                        uniform vec2 uResolution;
                         uniform float uNear, uFar;
                         varying vec2 vUv;
                         float linearDepth(float d) {
@@ -1528,13 +1709,13 @@
                             float d = texture2D(tDepth, vUv).r;
                             if (d >= 0.9999) { gl_FragColor = vec4(1.0); return; }
                             float centerZ = linearDepth(d);
-                            if (centerZ > 350.0) { gl_FragColor = vec4(1.0); return; }
+                            if (centerZ > 320.0) { gl_FragColor = vec4(1.0); return; }
 
                             float occ = 0.0;
-                            float rad = clamp(18.0 / max(centerZ, 2.0), 0.003, 0.025);
-                            for (int i = 0; i < 10; i++) {
+                            float rad = clamp(16.0 / max(centerZ, 2.0), 0.003, 0.022);
+                            for (int i = 0; i < 8; i++) {
                                 float ang = float(i) * 2.3999632;
-                                float r = rad * (0.25 + 0.75 * float(i) / 10.0);
+                                float r = rad * (0.25 + 0.75 * float(i) / 8.0);
                                 vec2 off = vec2(cos(ang), sin(ang)) * r;
                                 float sd = texture2D(tDepth, clamp(vUv + off, 0.001, 0.999)).r;
                                 float sz = linearDepth(sd);
@@ -1542,13 +1723,12 @@
                                 float rangeCheck = smoothstep(0.0, 1.0, (centerZ * 0.12) / max(abs(diff), 0.001));
                                 occ += (diff > 0.08 && diff < 6.0 ? 1.0 : 0.0) * rangeCheck;
                             }
-                            float ao = clamp(1.0 - (occ / 10.0) * 0.85, 0.25, 1.0);
+                            float ao = clamp(1.0 - (occ / 8.0) * 0.85, 0.25, 1.0);
                             gl_FragColor = vec4(vec3(ao), 1.0);
                         }
                     `
                 });
 
-                // God Rays Pass Material
                 this.godRaysMaterial = new THREE.ShaderMaterial({
                     uniforms: {
                         tColor: { value: this.mainRT.texture },
@@ -1564,11 +1744,12 @@
                         varying vec2 vUv;
                         void main() {
                             if (uSunVisible <= 0.01) { gl_FragColor = vec4(0.0); return; }
-                            vec2 delta = (vUv - uSunScreenPos) * (1.0 / 24.0) * 0.88;
-                            vec2 coord = vUv;
+                            vec2 delta = (vUv - uSunScreenPos) * (1.0 / 16.0) * 0.88;
+                            float dither = fract(sin(dot(vUv, vec2(12.9898, 78.233))) * 43758.5453);
+                            vec2 coord = vUv - delta * dither;
                             vec3 accum = vec3(0.0);
                             float decay = 1.0;
-                            for (int i = 0; i < 24; i++) {
+                            for (int i = 0; i < 16; i++) {
                                 coord -= delta;
                                 vec2 cClamped = clamp(coord, 0.001, 0.999);
                                 float d = texture2D(tDepth, cClamped).r;
@@ -1576,14 +1757,13 @@
                                 float skyMask = step(0.9995, d);
                                 float sunGlow = exp(-length(cClamped - uSunScreenPos) * 4.5);
                                 accum += (samp * skyMask * 0.45 + vec3(1.0, 0.82, 0.48) * sunGlow * skyMask * 0.45) * decay;
-                                decay *= 0.93;
+                                decay *= 0.90;
                             }
-                            gl_FragColor = vec4(accum * 0.055 * uSunVisible, 1.0);
+                            gl_FragColor = vec4(accum * 0.075 * uSunVisible, 1.0);
                         }
                     `
                 });
 
-                // Bright-Pass Material for HDR Emissive Bloom
                 this.brightPassMaterial = new THREE.ShaderMaterial({
                     uniforms: { tColor: { value: this.mainRT.texture } },
                     vertexShader: quadVert,
@@ -1599,7 +1779,6 @@
                     `
                 });
 
-                // Separable Gaussian Blur Material
                 this.blurMaterial = new THREE.ShaderMaterial({
                     uniforms: {
                         tDiffuse: { value: null },
@@ -1621,7 +1800,6 @@
                     `
                 });
 
-                // Final Composite Pass: Per-Object Motion Blur + Heat Haze + Volumetric Fog + SSAO + Bloom + God Rays + ACES Filmic
                 this.compositeMaterial = new THREE.ShaderMaterial({
                     uniforms: {
                         tColor: { value: this.mainRT.texture },
@@ -1630,6 +1808,8 @@
                         tBloom: { value: this.bloomRT1.texture },
                         tGodRays: { value: this.godRaysRT.texture },
                         tDepth: { value: this.mainRT.depthTexture },
+                        uInvViewProj: { value: new THREE.Matrix4() },
+                        uPrevViewProj: { value: new THREE.Matrix4() },
                         uSunScreenPos: { value: new THREE.Vector2(0.5, 0.5) },
                         uSunVisible: { value: 1.0 },
                         uTime: { value: 0 },
@@ -1641,6 +1821,7 @@
                     vertexShader: quadVert,
                     fragmentShader: `
                         uniform sampler2D tColor, tVelocity, tSSAO, tBloom, tGodRays, tDepth;
+                        uniform mat4 uInvViewProj, uPrevViewProj;
                         uniform vec2 uSunScreenPos;
                         uniform float uSunVisible, uTime, uNear, uFar, uPlanetProximity;
                         uniform vec3 uFogColor;
@@ -1663,40 +1844,50 @@
                         }
 
                         void main() {
-                            // 1. Heat Haze Distortion (shimmer near sun & lower horizon)
+                            // 1. Heat Haze Distortion
                             float sunProx = exp(-length(vUv - uSunScreenPos) * 3.0) * max(0.0, uSunVisible);
                             float hazeMask = sunProx * 0.8 + uPlanetProximity * 0.25 * (1.0 - vUv.y);
                             vec2 hazeOffset = vec2(
                                 noise2(vUv * 18.0 + vec2(uTime * 2.3, -uTime * 3.1)) - 0.5,
                                 noise2(vUv * 22.0 + vec2(-uTime * 2.7, uTime * 3.8)) - 0.5
-                            ) * 0.0024 * hazeMask;
+                            ) * 0.0022 * hazeMask;
                             vec2 uv = clamp(vUv + hazeOffset, 0.001, 0.999);
 
-                            // 2. Per-Object Motion Blur
-                            vec2 vel = texture2D(tVelocity, uv).xy;
+                            float depth = texture2D(tDepth, uv).r;
                             vec3 hdr = texture2D(tColor, uv).rgb;
+
+                            // 2. Hybrid Per-Object + Camera Motion Blur
+                            vec2 vel = texture2D(tVelocity, uv).xy;
+                            if (length(vel) < 0.0004 && depth < 0.9997) {
+                                vec4 ndc = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+                                vec4 wp = uInvViewProj * ndc;
+                                wp /= max(abs(wp.w), 0.0001);
+                                vec4 prevClip = uPrevViewProj * wp;
+                                vec2 prevUV = (prevClip.xy / max(abs(prevClip.w), 0.0001)) * 0.5 + 0.5;
+                                vel = (uv - prevUV) * 0.35;
+                            }
                             float vLen = length(vel);
+                            if (vLen > 0.035) vel = vel / vLen * 0.035;
                             if (vLen > 0.0005) {
                                 vec3 blurAcc = hdr;
-                                for (int i = 1; i <= 6; i++) {
-                                    float s = (float(i) / 6.0 - 0.5);
+                                for (int i = 1; i <= 5; i++) {
+                                    float s = (float(i) / 5.0 - 0.5);
                                     blurAcc += texture2D(tColor, clamp(uv + vel * s, 0.001, 0.999)).rgb;
                                 }
-                                hdr = blurAcc / 7.0;
+                                hdr = blurAcc / 6.0;
                             }
 
-                            // 3. Ambient Occlusion (SSAO darkens every gap)
+                            // 3. Ambient Occlusion (SSAO)
                             float ao = texture2D(tSSAO, uv).r;
                             hdr *= mix(1.0, ao, 0.72);
 
-                            // 4. Volumetric Fog with Sun Mie In-Scattering
-                            float depth = texture2D(tDepth, uv).r;
-                            float linZ = linearDepth(depth);
+                            // 4. Volumetric Fog with Mie Sun In-Scattering
                             if (depth < 0.9998 && uPlanetProximity > 0.01) {
-                                float fogAmount = (1.0 - exp(-linZ * 0.0042)) * uPlanetProximity * 0.58;
+                                float linZ = linearDepth(depth);
+                                float fogAmount = (1.0 - exp(-linZ * 0.0042)) * uPlanetProximity * 0.55;
                                 float mie = pow(max(0.0, 1.0 - length(uv - uSunScreenPos)), 3.0) * max(0.0, uSunVisible);
                                 vec3 volFogCol = mix(uFogColor, vec3(1.1, 0.75, 0.42), mie * 0.75);
-                                hdr = mix(hdr, volFogCol, clamp(fogAmount, 0.0, 0.72));
+                                hdr = mix(hdr, volFogCol, clamp(fogAmount, 0.0, 0.70));
                             }
 
                             // 5. Emissive Bloom & God Rays
@@ -1713,18 +1904,23 @@
                 });
             },
 
-            resize(w, h) {
+            resize() {
                 if (!this.initialized) return;
+                const sz = new THREE.Vector2();
+                renderer.getDrawingBufferSize(sz);
+                const w = Math.max(2, sz.x);
+                const h = Math.max(2, sz.y);
                 const hw = Math.max(2, Math.floor(w * 0.5));
                 const hh = Math.max(2, Math.floor(h * 0.5));
+                const rw = Math.max(2, Math.floor(w * 0.35));
+                const rh = Math.max(2, Math.floor(h * 0.35));
                 this.mainRT.setSize(w, h);
-                this.velocityRT.setSize(w, h);
+                this.velocityRT.setSize(hw, hh);
                 this.ssaoRT.setSize(hw, hh);
                 this.godRaysRT.setSize(hw, hh);
                 this.bloomRT1.setSize(hw, hh);
                 this.bloomRT2.setSize(hw, hh);
-                this.planarReflectRT.setSize(hw, hh);
-                this.ssaoMaterial.uniforms.uResolution.value.set(w, h);
+                this.planarReflectRT.setSize(rw, rh);
                 this.blurMaterial.uniforms.uDirection.value.set(1 / hw, 0);
             },
 
@@ -1752,7 +1948,6 @@
                     if (orbitalPivot) orbitalPivot.getWorldPosition(this.waterUniforms.uPlanetCenter.value);
                 }
 
-                // Update Cascaded Shadow Maps tracking focus target
                 let focusWorld = new THREE.Vector3();
                 if (isGameMode && robot) {
                     robot.getWorldPosition(focusWorld);
@@ -1761,13 +1956,12 @@
                 }
                 const dirToSun = sunWorldPos.clone().sub(focusWorld).normalize();
                 this.csmLights.forEach((dl, idx) => {
-                    const distBack = idx === 0 ? 120 : (idx === 1 ? 220 : 400);
+                    const distBack = idx === 0 ? 130 : 320;
                     dl.target.position.copy(focusWorld);
                     dl.target.updateMatrixWorld();
                     dl.position.copy(focusWorld).addScaledVector(dirToSun, distBack);
                 });
 
-                // Step live ripple simulation & trigger ripples from moving units near water
                 if (planet && isGameMode) {
                     const waterR = planetParams.radius + 0.35;
                     const rippleActors = [robot, ...harvesters, ...troopers, ...enemies].filter(Boolean);
@@ -1776,8 +1970,7 @@
                             this.addWaterRipple(act.position, 0.45);
                         }
                     }
-                    // Emit volumetric smoke from moving vehicles & power pyramids
-                    if (this.frameCounter % 4 === 0) {
+                    if (this.frameCounter % 5 === 0) {
                         [...harvesters, ...troopers, ...enemies].forEach(v => {
                             if (v && v.parent && v.userData.state === 'SEEKING' && Math.random() < 0.35) {
                                 this.emitSmoke(v.position.clone().add(v.position.clone().normalize().multiplyScalar(0.8)), 0x99aabb, 0.75, 1.2, false);
@@ -1785,22 +1978,28 @@
                         });
                         if (planet) {
                             planet.children.forEach(c => {
-                                if (c.userData.type === 'pyramid' && Math.random() < 0.25) {
+                                if (c.userData.type === 'pyramid' && Math.random() < 0.22) {
                                     this.emitSmoke(c.position.clone().add(c.position.clone().normalize().multiplyScalar(2.6)), 0xffe488, 0.9, 1.6, true);
                                 }
                             });
                         }
                     }
                 }
-                this.stepRipples(deltaTime);
+                this.stepRipples();
                 this.updateSmoke(deltaTime);
+            },
+
+            setArrayVisibility(arr, vis) {
+                for (let i = 0; i < arr.length; i++) {
+                    if (arr[i]) arr[i].visible = vis;
+                }
             },
 
             render() {
                 const origTarget = renderer.getRenderTarget();
 
-                // 1. Dynamic CubeMap Reflections (near focus point every 3 frames)
-                if (this.frameCounter % 3 === 0 && planet) {
+                // 1. Dynamic CubeMap Reflections (lightweight: hide scatter props & water, update every 12 frames)
+                if (this.frameCounter % 12 === 1 && planet) {
                     const cubeTarget = new THREE.Vector3();
                     if (isGameMode && robot) {
                         robot.getWorldPosition(cubeTarget);
@@ -1810,12 +2009,17 @@
                     }
                     this.cubeCamera.position.copy(cubeTarget);
                     const wasRobotVis = robot ? robot.visible : false;
+                    const wasWaterVis = water ? water.visible : false;
                     if (robot && isGameMode) robot.visible = false;
+                    if (water) water.visible = false;
+                    this.setArrayVisibility(this.staticScatter, false);
                     this.cubeCamera.update(renderer, scene);
+                    this.setArrayVisibility(this.staticScatter, true);
+                    if (water) water.visible = wasWaterVis;
                     if (robot && isGameMode) robot.visible = wasRobotVis;
                 }
 
-                // 2. Planar Reflection Pass (mirrored camera across local water tangent plane)
+                // 2. Planar Reflection Pass (skip tiny ores for speed)
                 if (water && planet && cameraMode !== 'system') {
                     const planetCenter = new THREE.Vector3();
                     orbitalPivot.getWorldPosition(planetCenter);
@@ -1837,7 +2041,6 @@
 
                     const camFwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
                     const reflFwd = camFwd.clone().addScaledVector(N, -2.0 * camFwd.dot(N));
-                    const camUp = camera.up.clone().applyQuaternion(camera.quaternion);
                     const reflUp = camera.up.clone().addScaledVector(N, -2.0 * camera.up.dot(N)).negate();
                     this.reflectCam.up.copy(reflUp.lengthSq() > 0.001 ? reflUp.normalize() : N);
                     this.reflectCam.lookAt(this.reflectCam.position.clone().add(reflFwd));
@@ -1847,6 +2050,7 @@
 
                     water.visible = false;
                     if (atmosphereShell) atmosphereShell.visible = false;
+                    this.setArrayVisibility(this.oreScatter, false);
                     this.waterClipPlane.setFromNormalAndCoplanarPoint(N, P_water.clone().addScaledVector(N, -0.3));
                     renderer.localClippingEnabled = true;
                     renderer.clippingPlanes = [this.waterClipPlane];
@@ -1857,6 +2061,7 @@
 
                     renderer.clippingPlanes = [];
                     renderer.localClippingEnabled = false;
+                    this.setArrayVisibility(this.oreScatter, true);
                     water.visible = true;
                     if (atmosphereShell) atmosphereShell.visible = true;
                 }
@@ -1866,30 +2071,32 @@
                 renderer.clear();
                 renderer.render(scene, camera);
 
-                // 4. Per-Object Velocity Pass
+                // 4. Lightweight Per-Object Velocity Pass (only dynamic objects + planet!)
                 this.isVelocityPass = true;
                 this.velocityMaterial.uniforms.uPrevViewProj.value.copy(this.prevViewProjMatrix);
-                const hiddenForVel = [stars, orbitLine, orbitLine2, atmosphereShell, ...this.smokeParticles].filter(Boolean);
+                const hiddenForVel = [stars, orbitLine, orbitLine2, atmosphereShell, water, ...this.smokeParticles].filter(Boolean);
                 const prevVis = hiddenForVel.map(o => o.visible);
                 hiddenForVel.forEach(o => { o.visible = false; });
+                this.setArrayVisibility(this.staticScatter, false);
 
-                scene.traverse(obj => {
-                    if (obj.isMesh && obj.visible) {
-                        if (!obj.userData.prevMatrixWorld) {
-                            obj.userData.prevMatrixWorld = obj.matrixWorld.clone();
+                const dynamicRoots = [planet, moon, planet2, robot, ...harvesters, ...troopers, ...enemies, ...projectiles].filter(Boolean);
+                dynamicRoots.forEach(root => {
+                    root.traverse(obj => {
+                        if (obj.isMesh && obj.visible) {
+                            if (!obj.userData.prevMatrixWorld) obj.userData.prevMatrixWorld = obj.matrixWorld.clone();
+                            if (!obj.userData._velHooked) {
+                                const origBefore = obj.onBeforeRender;
+                                obj.onBeforeRender = function(r, s, c, g, m, grp) {
+                                    if (origBefore) origBefore.call(this, r, s, c, g, m, grp);
+                                    if (ModernEngine.isVelocityPass && this.userData.prevMatrixWorld) {
+                                        ModernEngine.velocityMaterial.uniforms.uPrevModelMatrix.value.copy(this.userData.prevMatrixWorld);
+                                        ModernEngine.velocityMaterial.uniformsNeedUpdate = true;
+                                    }
+                                };
+                                obj.userData._velHooked = true;
+                            }
                         }
-                        if (!obj.userData._velHooked) {
-                            const origBefore = obj.onBeforeRender;
-                            obj.onBeforeRender = function(r, s, c, g, m, grp) {
-                                if (origBefore) origBefore.call(this, r, s, c, g, m, grp);
-                                if (ModernEngine.isVelocityPass && this.userData.prevMatrixWorld) {
-                                    ModernEngine.velocityMaterial.uniforms.uPrevModelMatrix.value.copy(this.userData.prevMatrixWorld);
-                                    ModernEngine.velocityMaterial.uniformsNeedUpdate = true;
-                                }
-                            };
-                            obj.userData._velHooked = true;
-                        }
-                    }
+                    });
                 });
 
                 scene.overrideMaterial = this.velocityMaterial;
@@ -1901,20 +2108,25 @@
                 renderer.render(scene, camera);
                 scene.background = prevBg;
                 scene.overrideMaterial = null;
+                this.setArrayVisibility(this.staticScatter, true);
                 hiddenForVel.forEach((o, idx) => { o.visible = prevVis[idx]; });
                 this.isVelocityPass = false;
 
-                // Update prev matrices for next frame
-                scene.traverse(obj => {
-                    if (obj.isMesh) {
-                        if (!obj.userData.prevMatrixWorld) obj.userData.prevMatrixWorld = new THREE.Matrix4();
-                        obj.userData.prevMatrixWorld.copy(obj.matrixWorld);
-                    }
+                dynamicRoots.forEach(root => {
+                    root.traverse(obj => {
+                        if (obj.isMesh) {
+                            if (!obj.userData.prevMatrixWorld) obj.userData.prevMatrixWorld = new THREE.Matrix4();
+                            obj.userData.prevMatrixWorld.copy(obj.matrixWorld);
+                        }
+                    });
                 });
-                camera.updateMatrixWorld();
-                this.prevViewProjMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
 
-                // Compute Sun Screen Position & Visibility for God Rays / Fog / Heat Haze
+                camera.updateMatrixWorld();
+                const currViewProj = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+                this.compositeMaterial.uniforms.uInvViewProj.value.copy(currViewProj).invert();
+                this.compositeMaterial.uniforms.uPrevViewProj.value.copy(this.prevViewProjMatrix);
+                this.prevViewProjMatrix.copy(currViewProj);
+
                 const sunPos = sun ? sun.position : new THREE.Vector3(0, 0, 0);
                 const sunProj = sunPos.clone().project(camera);
                 const sunScreenX = sunProj.x * 0.5 + 0.5;
@@ -1923,7 +2135,6 @@
                 const toSun = sunPos.clone().sub(camera.position).normalize();
                 const sunVis = THREE.MathUtils.clamp((camForward.dot(toSun) + 0.2) * 1.25, 0, 1);
 
-                // Proximity to Planet 1 controls Volumetric Fog strength (clear in system view!)
                 const planetPos = new THREE.Vector3();
                 if (orbitalPivot) orbitalPivot.getWorldPosition(planetPos);
                 const camToPlanet = camera.position.distanceTo(planetPos);
@@ -1943,7 +2154,7 @@
                 renderer.setRenderTarget(this.godRaysRT);
                 renderer.render(this.postScene, this.postCam);
 
-                // 7. Emissive Bloom Passes (Bright -> BlurH -> BlurV)
+                // 7. Emissive Bloom Passes
                 this.postQuad.material = this.brightPassMaterial;
                 renderer.setRenderTarget(this.bloomRT1);
                 renderer.render(this.postScene, this.postCam);
@@ -1958,10 +2169,11 @@
 
                 this.blurMaterial.uniforms.tDiffuse.value = this.bloomRT2.texture;
                 this.blurMaterial.uniforms.uDirection.value.set(0, 1.5 / hh);
+                this.postQuad.material = this.blurMaterial;
                 renderer.setRenderTarget(this.bloomRT1);
                 renderer.render(this.postScene, this.postCam);
 
-                // 8. Final Composite Pass to Screen (with ACES Filmic, Motion Blur, Heat Haze, Volumetric Fog)
+                // 8. Final Composite Pass (Motion Blur + SSAO + Volumetric Fog + Heat Haze + Bloom + God Rays + ACES)
                 this.compositeMaterial.uniforms.uSunScreenPos.value.set(sunScreenX, sunScreenY);
                 this.compositeMaterial.uniforms.uSunVisible.value = sunVis;
                 this.compositeMaterial.uniforms.uTime.value = this.time;
@@ -2008,7 +2220,6 @@
                     generateNewPlanet();
                 }
 
-                // --- Fullscreen Request ---
                 const elem = document.documentElement;
                 if (elem.requestFullscreen) {
                     elem.requestFullscreen().catch(() => {});
@@ -2292,19 +2503,20 @@
                             if (key === 'sandColor') ModernEngine.planetUniforms.uSandColor.value.set(newColor);
                             if (key === 'grassColor') ModernEngine.planetUniforms.uGrassColor.value.set(newColor);
                         }
+                    } else if (renderMode === 'modern') {
+                        if (key === 'trunkColor' && ModernEngine.treeTrunkMat) ModernEngine.treeTrunkMat.color.set(newColor);
+                        if (key === 'leavesColor' && ModernEngine.treeLeafMat) ModernEngine.treeLeafMat.color.set(newColor);
+                        if (key === 'rockColor' && ModernEngine.rockMat) ModernEngine.rockMat.color.set(newColor);
+                        if (key === 'oreColor' && ModernEngine.oreMat) {
+                            ModernEngine.oreMat.color.set(newColor);
+                            ModernEngine.oreMat.emissive.set(newColor);
+                        }
                     } else {
                         if (!planet) return;
                         planet.children.forEach(child => {
                             if (child.userData.type === 'tree') {
-                                child.traverse(m => {
-                                    if (!m.isMesh) return;
-                                    if (key === 'trunkColor' && m.userData.colorRole === 'trunk') m.material.color.set(newColor);
-                                    if (key === 'leavesColor' && m.userData.colorRole === 'leaves') m.material.color.set(newColor);
-                                });
-                                if (renderMode === 'retro') {
-                                    if (key === 'trunkColor' && child.children[0]) child.children[0].material.color.set(newColor);
-                                    if (key === 'leavesColor' && child.children[1]) child.children[1].material.color.set(newColor);
-                                }
+                                if (key === 'trunkColor' && child.children[0]) child.children[0].material.color.set(newColor);
+                                if (key === 'leavesColor' && child.children[1]) child.children[1].material.color.set(newColor);
                             } else if (child.userData.type === 'rock' && key === 'rockColor') {
                                 if (child.material) child.material.color.set(newColor);
                             } else if (child.userData.type === 'ore' && key === 'oreColor') {
@@ -2506,7 +2718,6 @@
             trackR.position.set(1, 0.4, 0); robotGroup.add(trackR);
 
             if (renderMode === 'modern') {
-                // Detailed Cockpit Visor, Antenna & Emissive Headlight Lenses
                 const visor = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.45, 0.8), new THREE.MeshPhysicalMaterial({ color: 0x052233, metalness: 0.9, roughness: 0.08, clearcoat: 1.0 }));
                 visor.position.set(0, 1.65, -0.5);
                 robotGroup.add(visor);
@@ -2691,37 +2902,25 @@
         function createTree() {
             const t = new THREE.Group();
             t.userData.type = "tree";
-            const e = 3, o = 4;
-            if (renderMode === 'modern') {
-                const barkMat = new THREE.MeshStandardMaterial({
-                    color: planetParams.trunkColor,
-                    map: ModernEngine.textures.bark.albedo,
-                    normalMap: ModernEngine.textures.bark.normal,
-                    roughnessMap: ModernEngine.textures.bark.roughness,
-                    aoMap: ModernEngine.textures.bark.ao,
-                    roughness: 0.9
-                });
-                const leafMat = ModernEngine.createTranslucentLeafMaterial(planetParams.leavesColor);
-                const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.42, e, 10), barkMat);
-                trunk.position.y = e / 2;
-                trunk.userData.colorRole = 'trunk';
-                trunk.castShadow = true; trunk.receiveShadow = true;
-                t.add(trunk);
+            if (renderMode === 'modern' && ModernEngine.treeVariants.length > 0) {
+                const variant = ModernEngine.treeVariants[Math.random() < 0.55 ? 0 : 1];
+                const trunkMesh = new THREE.Mesh(variant.trunkGeo, ModernEngine.treeTrunkMat);
+                trunkMesh.userData.colorRole = 'trunk';
+                trunkMesh.castShadow = true;
+                trunkMesh.receiveShadow = true;
 
-                const tier1 = new THREE.Mesh(new THREE.ConeGeometry(1.75, o * 0.72, 10), leafMat);
-                tier1.position.y = e + o * 0.25;
-                tier1.userData.colorRole = 'leaves';
-                tier1.castShadow = true; tier1.receiveShadow = true;
+                const leafMesh = new THREE.Mesh(variant.leafGeo, ModernEngine.treeLeafMat);
+                leafMesh.userData.colorRole = 'leaves';
+                leafMesh.castShadow = true;
+                leafMesh.receiveShadow = true;
 
-                const tier2 = new THREE.Mesh(new THREE.ConeGeometry(1.3, o * 0.65, 10), leafMat);
-                tier2.position.y = e + o * 0.62;
-                tier2.userData.colorRole = 'leaves';
-                tier2.castShadow = true; tier2.receiveShadow = true;
-
-                t.add(tier1, tier2);
-                t.scale.set(0.32, 0.32, 0.32);
+                t.add(trunkMesh, leafMesh);
+                const s = 0.28 + Math.random() * 0.16;
+                t.scale.set(s, s * (0.9 + Math.random() * 0.25), s);
+                ModernEngine.staticScatter.push(t);
                 return t;
             } else {
+                const e = 3, o = 4;
                 const a = new THREE.MeshLambertMaterial({color: planetParams.trunkColor});
                 const n = new THREE.MeshLambertMaterial({color: planetParams.leavesColor});
                 const r = new THREE.CylinderGeometry(.3,.3,e,8), l = new THREE.Mesh(r,a);
@@ -2743,44 +2942,35 @@
             }
             t.computeVertexNormals();
             const mat = renderMode === 'modern'
-                ? new THREE.MeshStandardMaterial({
-                    color: planetParams.rockColor,
-                    map: ModernEngine.textures.rock.albedo,
-                    normalMap: ModernEngine.textures.rock.normal,
-                    roughnessMap: ModernEngine.textures.rock.roughness,
-                    aoMap: ModernEngine.textures.rock.ao,
-                    roughness: 0.85,
-                    metalness: 0.08
-                })
+                ? ModernEngine.rockMat
                 : new THREE.MeshLambertMaterial({color:planetParams.rockColor});
             const a = new THREE.Mesh(t, mat);
             a.userData.type = "rock";
-            if (renderMode === 'modern') { a.castShadow = true; a.receiveShadow = true; }
+            if (renderMode === 'modern') {
+                a.castShadow = true;
+                a.receiveShadow = true;
+                ModernEngine.staticScatter.push(a);
+            }
             return a;
         }
 
         function createOre() {
             const t = new THREE.DodecahedronGeometry(Math.random()*.2+.1, 0);
             const e = renderMode === 'modern'
-                ? new THREE.MeshStandardMaterial({
-                    color: planetParams.oreColor,
-                    map: ModernEngine.textures.ore.albedo,
-                    normalMap: ModernEngine.textures.ore.normal,
-                    roughnessMap: ModernEngine.textures.ore.roughness,
-                    metalness: 0.9,
-                    roughness: 0.2,
-                    emissive: new THREE.Color(planetParams.oreColor),
-                    emissiveIntensity: 0.45
-                })
+                ? ModernEngine.oreMat
                 : new THREE.MeshStandardMaterial({color:planetParams.oreColor,metalness:.8,roughness:.3});
             const o = new THREE.Mesh(t, e);
             o.userData.type = "ore";
-            if (renderMode === 'modern') { o.castShadow = true; o.receiveShadow = true; }
+            if (renderMode === 'modern') {
+                o.castShadow = false;
+                o.receiveShadow = true;
+                ModernEngine.staticScatter.push(o);
+                ModernEngine.oreScatter.push(o);
+            }
             return o;
         }
-        
-        
-function generateNewPlanet() { 
+
+        function generateNewPlanet() { 
             if (loadingOverlay) loadingOverlay.style.display = 'flex'; 
             setTimeout(() => { 
                 if (planet) { orbitalPivot.remove(planet); planet.geometry.dispose(); planet.material.dispose(); } 
@@ -2788,7 +2978,11 @@ function generateNewPlanet() {
                 if (northIceCap) { orbitalPivot.remove(northIceCap); northIceCap.geometry.dispose(); northIceCap.material.dispose(); northIceCap = null; }
                 if (southIceCap) { orbitalPivot.remove(southIceCap); southIceCap.geometry.dispose(); southIceCap.material.dispose(); southIceCap = null; }
                 if (atmosphereShell) { orbitalPivot.remove(atmosphereShell); atmosphereShell.geometry.dispose(); atmosphereShell.material.dispose(); atmosphereShell = null; }
-                if (renderMode === 'modern') ModernEngine.smokeParticles = [];
+                if (renderMode === 'modern') {
+                    ModernEngine.smokeParticles = [];
+                    ModernEngine.staticScatter = [];
+                    ModernEngine.oreScatter = [];
+                }
                 simplex = createSimplexNoise(); 
                 createPlanet(); 
                 planetAngularVelocity.set(0, 0, 0); 
@@ -2797,7 +2991,9 @@ function generateNewPlanet() {
         }
 
         function createPlanet() {
-            const geometry = new THREE.SphereGeometry(planetParams.radius, 256, 256); const position = geometry.attributes.position; const heights = []; const tempVec = new THREE.Vector3();
+            const segs = renderMode === 'modern' ? 160 : 256;
+            const geometry = new THREE.SphereGeometry(planetParams.radius, segs, segs);
+            const position = geometry.attributes.position; const heights = []; const tempVec = new THREE.Vector3();
             for (let i = 0; i < position.count; i++) { tempVec.fromBufferAttribute(position, i); let displacement = 0, frequency = 1.0 / planetParams.terrainDetail, amplitude = 1.0; for (let j = 0; j < 4; j++) { displacement += simplex.noise(tempVec.x*frequency, tempVec.y*frequency, tempVec.z*frequency) * amplitude; frequency *= 2.0; amplitude *= 0.5; } const finalHeight = planetParams.mountainHeight * displacement; heights.push(finalHeight); tempVec.setLength(planetParams.radius + finalHeight); position.setXYZ(i, tempVec.x, tempVec.y, tempVec.z); }
             geometry.setAttribute('height', new THREE.Float32BufferAttribute(heights, 1)); geometry.computeVertexNormals();
             
@@ -2903,13 +3099,31 @@ function generateNewPlanet() {
                 planet.receiveShadow = true;
             }
             const heightAttribute = geometry.attributes.height, positionAttribute = geometry.attributes.position, normalAttribute = geometry.attributes.normal, vertexCount = heightAttribute.count, waterSphereHeightOffset = 0.1;
-            const placeObject = (createFn, count, placementRule) => { let placedCount = 0, attempts = 0; while (placedCount < count && attempts < count * 5) { const randomIndex = Math.floor(Math.random() * vertexCount); const heightDisplacement = heightAttribute.getX(randomIndex); const finalVertexHeight = planetParams.mountainHeight * heightDisplacement; const pos = new THREE.Vector3().fromBufferAttribute(positionAttribute, randomIndex); const norm = new THREE.Vector3().fromBufferAttribute(normalAttribute, randomIndex); if (placementRule(finalVertexHeight, heightDisplacement, pos, norm)) { const obj = createFn(); obj.position.copy(pos); obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), norm.normalize()); planet.add(obj); placedCount++; } attempts++; } };
-            placeObject(createTree, planetParams.treeCount, (fvh, hd) => fvh > waterSphereHeightOffset + 0.2 && hd < planetParams.snowLevel - 0.2);
-            placeObject(createRock, planetParams.rockCount, (fvh, hd) => fvh > waterSphereHeightOffset + 0.1 && hd < planetParams.snowLevel - 0.5);
-            placeObject(createOre, planetParams.oreCount, () => true);
+            const placeObject = (createFn, count, placementRule, randomYaw = false) => {
+                let placedCount = 0, attempts = 0;
+                while (placedCount < count && attempts < count * 5) {
+                    const randomIndex = Math.floor(Math.random() * vertexCount);
+                    const heightDisplacement = heightAttribute.getX(randomIndex);
+                    const finalVertexHeight = planetParams.mountainHeight * heightDisplacement;
+                    const pos = new THREE.Vector3().fromBufferAttribute(positionAttribute, randomIndex);
+                    const norm = new THREE.Vector3().fromBufferAttribute(normalAttribute, randomIndex);
+                    if (placementRule(finalVertexHeight, heightDisplacement, pos, norm)) {
+                        const obj = createFn();
+                        obj.position.copy(pos);
+                        obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), norm.normalize());
+                        if (randomYaw) obj.rotateY(Math.random() * Math.PI * 2);
+                        planet.add(obj);
+                        placedCount++;
+                    }
+                    attempts++;
+                }
+            };
+            placeObject(createTree, planetParams.treeCount, (fvh, hd) => fvh > waterSphereHeightOffset + 0.2 && hd < planetParams.snowLevel - 0.2, renderMode === 'modern');
+            placeObject(createRock, planetParams.rockCount, (fvh, hd) => fvh > waterSphereHeightOffset + 0.1 && hd < planetParams.snowLevel - 0.5, renderMode === 'modern');
+            placeObject(createOre, planetParams.oreCount, () => true, false);
 
             const waterRadius = planetParams.radius + 0.1;
-            const waterGeometry = new THREE.SphereGeometry(waterRadius, 128, 128);
+            const waterGeometry = new THREE.SphereGeometry(waterRadius, renderMode === 'modern' ? 96 : 128, renderMode === 'modern' ? 96 : 128);
             const waterMaterial = renderMode === 'modern'
                 ? ModernEngine.createModernWaterMaterial()
                 : new THREE.MeshPhongMaterial({ color: new THREE.Color(planetParams.waterColor), shininess: 80, transparent: true, opacity: 0.8 });
@@ -3078,7 +3292,7 @@ function generateNewPlanet() {
             menuCamera.updateProjectionMatrix();
             renderer.setSize(window.innerWidth, window.innerHeight);
             if (renderMode === 'modern') {
-                ModernEngine.resize(window.innerWidth, window.innerHeight);
+                ModernEngine.resize();
             }
         }
 
