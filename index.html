@@ -108,7 +108,7 @@
                         <li>Photoscanned PBR Assets, Procedural Noise, Normal, Roughness &amp; AO Maps</li>
                         <li>Parallax Occlusion Mapping (POM) &amp; Cavity Ambient Occlusion</li>
                         <li>Clearcoat Metallic Flake Shader &amp; Dynamic CubeMap Reflections</li>
-                        <li>Cascaded Soft Shadows, Realistic Fractured Boulders &amp; Branching Trees</li>
+                        <li>Cascaded Soft Shadows, Detailed Vehicles, Enemies &amp; Buildings</li>
                         <li>Water Waves &amp; Low Splashes on Water Entry/Exit, Planar Reflections &amp; Caustics</li>
                         <li>Volumetric Fog, Volumetric Smoke, God Rays &amp; Sun Heat Haze</li>
                         <li>Fresnel Rim Light, Leaf Translucency / SSS, Bloom &amp; ACES Filmic</li>
@@ -278,112 +278,55 @@
     <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
 
     <script>
-        let renderMode = 'retro';
-        let introDismissed = false;
-        let areControlsVisible = true;
-
-        // --- SCENE & CORE ---
-        let scene, camera, renderer, clock, raycaster;
-        let menuScene, menuCamera;
-        let sun, pointLight, ambientLight;
-        let planet, water, orbitalPivot, orbitLine, northIceCap, southIceCap, atmosphereShell;
-        let planet2, orbitalPivot2, orbitLine2;
-        let moon, moonPivot, moonLight;
-        let simplex, loadingOverlay, stars;
+        let renderMode = 'retro', introDismissed = false, areControlsVisible = true;
+        let scene, camera, renderer, clock, raycaster, menuScene, menuCamera;
+        let sun, pointLight, ambientLight, planet, water, orbitalPivot, orbitLine, northIceCap, southIceCap, atmosphereShell;
+        let planet2, orbitalPivot2, orbitLine2, moon, moonPivot, moonLight, simplex, loadingOverlay, stars;
         let minOrbitDist = 0, maxOrbitDist = 0;
 
-        // --- GAME MODE ---
         let isGameMode = false, isMenuOpen = false, isGameOver = false, isTowerMenuOpen = false, isStockMarketOpen = false, isColorPickerOpen = false, isRemovalPromptActive = false;
         let robot, robotHeadlight;
         let harvesters = [], troopers = [], trooperTowers = [], enemies = [], projectiles = [], particles = [];
         let residentHouses = [], tradeCenters = [], residentSkyscrapers = [], watchTowers = [];
-        let robotCameraMode = 'satellite';
-        let robotEnergy = 100, oreCollected = 0, playerStocks = 0;
-        let stockPrice = 5, stockPriceHistory = [5];
-        const stockMarketFee = 2;
-        let gameYear = 1, lastYearAngle = 0;
-        const robotSpeed = 25.0, robotTurnSpeed = 1.5;
+        let robotCameraMode = 'satellite', robotEnergy = 100, oreCollected = 0, playerStocks = 0;
+        let stockPrice = 5, stockPriceHistory = [5], gameYear = 1, lastYearAngle = 0;
+        const stockMarketFee = 2, robotSpeed = 25.0, robotTurnSpeed = 1.5, menuGridCols = 2;
         let gameHud, hudEnergy, hudOre, hudYear, hudStocks, gameControls, gameOverScreen;
         let itemsMenuPanel, itemsGrid, selectedItemIndex = 0, menuDisplayObject = null;
         let towerControlsPanel, nearbyTower = null, activeTower = null, interactionPrompt;
         let stockMarketPanel, stockChart, stockChartCtx, nearbyTradeCenter = null, stockMarketSelection = 'buy';
         let colorPickerPanel, buildingColorPicker, nearbyBuilding = null, activeBuilding = null;
-        let removalPrompt, itemToRemove = null;
-        const menuGridCols = 2;
-        let compassContainer, compassArrow;
-        let enemySpawnTimer = 0;
+        let removalPrompt, itemToRemove = null, compassContainer, compassArrow, enemySpawnTimer = 0;
 
-        // --- SOLAR SYSTEM & CAMERA ---
-        let cameraMode = 'planet';
-        let orbitalAngle = 0, orbitalAngle2 = 1.5;
-        let systemCameraAngleY = Math.PI / 4;
+        let cameraMode = 'planet', orbitalAngle = 0, orbitalAngle2 = 1.5, systemCameraAngleY = Math.PI / 4;
         const systemCameraAngleSpeed = 1.0;
-
-        // --- PARAMETERS ---
         const planetParams = { enemySpawnInterval: 15, robotEnergyConsumption: 2.5, orbitalSpeed: 0.2, sunSize: 3.0, sunDistance: 1200, ellipseRatio: 0.47, focusOffset: 0.26, lightIntensity: 500000, starCount: 500, starlightIntensity: 0.21, planet2Visible: true, planet2RotationSpeed: 0.1, planet2Size: 50, orbitalDistance2: 1800, planet2Color: '#ff8c00', orbitalSpeed2: 0.15, moonVisible: true, moonRotationSpeed: 0.2, moonSize: 15, moonDistance: 180, moonReflection: 1, rotationSpeed: 0.01, radius: 100, waterLevel: -0.10, snowLevel: 1.20, mountainHeight: 1.0, terrainDetail: 80, treeCount: 850, rockCount: 650, oreCount: 3000, skyColor: '#050510', sandColor: '#C2B280', grassColor: '#76B947', snowColor: '#FFFAFA', waterColor: '#006994', trunkColor: '#8B4513', leavesColor: '#228B22', rockColor: '#808080', oreColor: '#FFD700' };
 
-        // --- PLANET ROTATION ---
         let planetAngularVelocity = new THREE.Vector3();
-        const rotationAcceleration = 4.0, rotationDamping = 2.5;
-        const autoRotationAxis = new THREE.Vector3(0.1, 1, 0).normalize();
-
-        // --- CAMERA & INPUT ---
-        let cameraZoomDistance;
-        const keys = {}; window.addEventListener('keydown', (e) => (keys[e.key.toLowerCase()] = true)); window.addEventListener('keyup', (e) => (keys[e.key.toLowerCase()] = false));
-        let isDragging = false; const previousMousePosition = { x: 0, y: 0 }; const mouseSensitivity = 0.005;
-
-        // --- TOUCH CONTROLS ---
+        const rotationAcceleration = 4.0, rotationDamping = 2.5, autoRotationAxis = new THREE.Vector3(0.1, 1, 0).normalize();
+        let cameraZoomDistance, isDragging = false;
+        const keys = {}, previousMousePosition = { x: 0, y: 0 }, mouseSensitivity = 0.005;
+        window.addEventListener('keydown', (e) => (keys[e.key.toLowerCase()] = true));
+        window.addEventListener('keyup', (e) => (keys[e.key.toLowerCase()] = false));
         let joystickContainer, joystickThumb, joystickActive = false, joystickStartPos = { x: 0, y: 0 }, joystickRadius = 60, joystickInput = { x: 0, y: 0 };
 
         // =========================================================================
-        // MODERN HDR & PBR RENDERING ENGINE
+        // MODERN HDR & PBR RENDERING ENGINE + PHOTOSCANNED ASSET BUILDERS
         // =========================================================================
         const MAX_RIPPLES = 16;
         const ModernEngine = {
-            initialized: false,
-            textures: {},
-            csmLights: [],
-            cubeRenderTarget: null,
-            cubeCamera: null,
-            frameCounter: 0,
-            mainRT: null,
-            ssaoRT: null,
-            godRaysRT: null,
-            bloomRT1: null,
-            bloomRT2: null,
-            planarReflectRT: null,
-            reflectCam: null,
-            waterClipPlane: new THREE.Plane(),
-            postScene: null,
-            postCam: null,
-            postQuad: null,
-            ssaoMaterial: null,
-            godRaysMaterial: null,
-            brightPassMaterial: null,
-            blurMaterial: null,
-            compositeMaterial: null,
-            rippleIndex: 0,
-            ripplePositions: [],
-            rippleInfos: [],
-            smokeParticles: [],
-            smokeGeometry: null,
-            treeVariants: [],
-            rockVariants: [],
-            treeTrunkMat: null,
-            treeLeafMat: null,
-            rockMat: null,
-            oreMat: null,
-            staticScatter: [],
-            oreScatter: [],
-            planetUniforms: null,
-            waterUniforms: null,
-            leafUniforms: { uSunPos: { value: new THREE.Vector3() }, uTime: { value: 0 } },
-            time: 0,
+            initialized: false, textures: {}, csmLights: [], cubeRenderTarget: null, cubeCamera: null, frameCounter: 0,
+            mainRT: null, ssaoRT: null, godRaysRT: null, bloomRT1: null, bloomRT2: null, planarReflectRT: null, reflectCam: null,
+            waterClipPlane: new THREE.Plane(), postScene: null, postCam: null, postQuad: null,
+            ssaoMaterial: null, godRaysMaterial: null, brightPassMaterial: null, blurMaterial: null, compositeMaterial: null,
+            rippleIndex: 0, ripplePositions: [], rippleInfos: [], smokeParticles: [], smokeGeometry: null,
+            treeVariants: [], rockVariants: [], treeTrunkMat: null, treeLeafMat: null, rockMat: null, oreMat: null,
+            staticScatter: [], oreScatter: [], planetUniforms: null, waterUniforms: null,
+            leafUniforms: { uSunPos: { value: new THREE.Vector3() }, uTime: { value: 0 } }, time: 0,
 
             init() {
                 if (this.initialized) return;
                 this.initialized = true;
-
                 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2.0));
                 renderer.setSize(window.innerWidth, window.innerHeight);
                 renderer.shadowMap.enabled = true;
@@ -400,58 +343,48 @@
                 this.buildRealisticRockAssets();
 
                 this.oreMat = new THREE.MeshStandardMaterial({
-                    color: planetParams.oreColor,
-                    map: this.textures.ore.albedo, normalMap: this.textures.ore.normal, roughnessMap: this.textures.ore.roughness,
-                    metalness: 0.9, roughness: 0.18, emissive: new THREE.Color(planetParams.oreColor), emissiveIntensity: 0.45
+                    color: planetParams.oreColor, map: this.textures.ore.albedo, normalMap: this.textures.ore.normal,
+                    roughnessMap: this.textures.ore.roughness, metalness: 0.9, roughness: 0.18,
+                    emissive: new THREE.Color(planetParams.oreColor), emissiveIntensity: 0.45
                 });
 
-                const cascadeConfigs = [
-                    { size: 1024, halfExt: 24, far: 400, intensity: 1.35, bias: -0.0005, nBias: 0.03 },
-                    { size: 1024, halfExt: 150, far: 800, intensity: 0.85, bias: -0.0012, nBias: 0.09 }
-                ];
-                cascadeConfigs.forEach(cfg => {
+                [{ size: 1024, halfExt: 24, far: 400, intensity: 1.35, bias: -0.0005, nBias: 0.03 },
+                 { size: 1024, halfExt: 150, far: 800, intensity: 0.85, bias: -0.0012, nBias: 0.09 }].forEach(cfg => {
                     const dl = new THREE.DirectionalLight(0xfff6e8, cfg.intensity);
-                    dl.castShadow = true;
-                    dl.shadow.mapSize.set(cfg.size, cfg.size);
+                    dl.castShadow = true; dl.shadow.mapSize.set(cfg.size, cfg.size);
                     dl.shadow.camera.left = -cfg.halfExt; dl.shadow.camera.right = cfg.halfExt;
                     dl.shadow.camera.top = cfg.halfExt; dl.shadow.camera.bottom = -cfg.halfExt;
-                    dl.shadow.camera.near = 1; dl.shadow.camera.far = cfg.far;
-                    dl.shadow.bias = cfg.bias; dl.shadow.normalBias = cfg.nBias;
-                    scene.add(dl); scene.add(dl.target);
-                    this.csmLights.push(dl);
+                    dl.shadow.camera.near = 1; dl.shadow.camera.far = cfg.far; dl.shadow.bias = cfg.bias; dl.shadow.normalBias = cfg.nBias;
+                    scene.add(dl); scene.add(dl.target); this.csmLights.push(dl);
                 });
 
-                this.cubeRenderTarget = new THREE.WebGLCubeRenderTarget(128, {
-                    generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, type: THREE.HalfFloatType
-                });
+                this.cubeRenderTarget = new THREE.WebGLCubeRenderTarget(128, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, type: THREE.HalfFloatType });
                 this.cubeCamera = new THREE.CubeCamera(0.5, 4000, this.cubeRenderTarget);
-                scene.add(this.cubeCamera);
-                scene.environment = this.cubeRenderTarget.texture;
+                scene.add(this.cubeCamera); scene.environment = this.cubeRenderTarget.texture;
 
-                const rw = Math.max(128, Math.floor(window.innerWidth * 0.4));
-                const rh = Math.max(128, Math.floor(window.innerHeight * 0.4));
+                const rw = Math.max(128, Math.floor(window.innerWidth * 0.4)), rh = Math.max(128, Math.floor(window.innerHeight * 0.4));
                 this.planarReflectRT = new THREE.WebGLRenderTarget(rw, rh, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
                 this.reflectCam = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 10000);
                 this.smokeGeometry = new THREE.PlaneGeometry(1, 1);
-
                 this.createPostPipeline();
 
                 if (sun) sun.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.5, 3.2, 1.4) });
                 if (moon) {
-                    moon.material = new THREE.MeshStandardMaterial({
-                        map: this.textures.rock.albedo, normalMap: this.textures.rock.normal,
-                        roughnessMap: this.textures.rock.roughness, aoMap: this.textures.rock.ao,
-                        color: 0xbcbcc8, roughness: 0.9, metalness: 0.05
-                    });
+                    moon.material = new THREE.MeshStandardMaterial({ map: this.textures.rock.albedo, normalMap: this.textures.rock.normal, roughnessMap: this.textures.rock.roughness, aoMap: this.textures.rock.ao, color: 0xbcbcc8, roughness: 0.9, metalness: 0.05 });
                     moon.castShadow = true; moon.receiveShadow = true;
                 }
                 if (planet2) {
-                    planet2.material = new THREE.MeshStandardMaterial({
-                        map: this.textures.sand.albedo, normalMap: this.textures.sand.normal,
-                        roughnessMap: this.textures.sand.roughness, color: planetParams.planet2Color,
-                        roughness: 0.7, metalness: 0.1
-                    });
+                    planet2.material = new THREE.MeshStandardMaterial({ map: this.textures.sand.albedo, normalMap: this.textures.sand.normal, roughnessMap: this.textures.sand.roughness, color: planetParams.planet2Color, roughness: 0.7, metalness: 0.1 });
                 }
+            },
+
+            // Helper to create photoscanned PBR material cleanly
+            pbrMat(texKey, colorHex, props = {}) {
+                const t = this.textures[texKey];
+                return new THREE.MeshStandardMaterial(Object.assign({
+                    color: colorHex, map: t.albedo, normalMap: t.normal, roughnessMap: t.roughness, aoMap: t.ao,
+                    roughness: 0.75, metalness: 0.1
+                }, props));
             },
 
             mergeGeometries(geos, vertexColorFns = null) {
@@ -482,108 +415,61 @@
             },
 
             buildRealisticRockAssets() {
-                this.rockMat = new THREE.MeshStandardMaterial({
-                    color: planetParams.rockColor,
-                    map: this.textures.rock.albedo, normalMap: this.textures.rock.normal,
-                    roughnessMap: this.textures.rock.roughness, aoMap: this.textures.rock.ao,
-                    vertexColors: true, roughness: 0.88, metalness: 0.06
-                });
+                this.rockMat = this.pbrMat('rock', planetParams.rockColor, { vertexColors: true, roughness: 0.88, metalness: 0.06 });
                 this.rockVariants = [];
                 for (let v = 0; v < 3; v++) {
                     const planes = [];
-                    for (let p = 0; p < 5; p++) {
-                        planes.push({
-                            dir: new THREE.Vector3(this.hash2(p, v, 11) - 0.5, Math.abs(this.hash2(p, v, 23) - 0.35), this.hash2(p, v, 37) - 0.5).normalize(),
-                            dist: 0.34 + this.hash2(p, v, 51) * 0.22
-                        });
-                    }
-                    const geo = new THREE.IcosahedronGeometry(0.62, 2).toNonIndexed();
-                    const np = geo.attributes.position, colArr = new Float32Array(np.count * 3);
+                    for (let p = 0; p < 5; p++) planes.push({ dir: new THREE.Vector3(this.hash2(p, v, 11) - 0.5, Math.abs(this.hash2(p, v, 23) - 0.35), this.hash2(p, v, 37) - 0.5).normalize(), dist: 0.34 + this.hash2(p, v, 51) * 0.22 });
+                    const geo = new THREE.IcosahedronGeometry(0.62, 2).toNonIndexed(), np = geo.attributes.position, colArr = new Float32Array(np.count * 3);
                     for (let i = 0; i < np.count; i++) {
                         const vx = np.getX(i), vy = np.getY(i), vz = np.getZ(i), vec = new THREE.Vector3(vx, vy, vz);
-                        const n1 = this.fbmTile((vx + 1) * 0.5, (vz + 1) * 0.5, 4, 3, 70 + v * 19);
-                        const n2 = this.fbmTile((vy + 1) * 0.5, (vx + 1) * 0.5, 8, 2, 130 + v * 31);
+                        const n1 = this.fbmTile((vx + 1) * 0.5, (vz + 1) * 0.5, 4, 3, 70 + v * 19), n2 = this.fbmTile((vy + 1) * 0.5, (vx + 1) * 0.5, 8, 2, 130 + v * 31);
                         vec.multiplyScalar(0.82 + n1 * 0.36 + n2 * 0.14);
                         let cutDepth = 0;
-                        for (const pl of planes) {
-                            const proj = vec.dot(pl.dir);
-                            if (proj > pl.dist) { const d = proj - pl.dist; vec.addScaledVector(pl.dir, -d * 0.72); cutDepth += d; }
-                        }
+                        for (const pl of planes) { const proj = vec.dot(pl.dir); if (proj > pl.dist) { const d = proj - pl.dist; vec.addScaledVector(pl.dir, -d * 0.72); cutDepth += d; } }
                         if (vec.y < 0) vec.y *= 0.55;
                         np.setXYZ(i, vec.x, vec.y, vec.z);
-                        const ao = Math.min(1.0, Math.max(0.42, 0.58 + vec.y * 0.55 - cutDepth * 0.4 + n2 * 0.22));
-                        const mossHint = vec.y > 0.12 ? 0.04 : 0.0;
-                        colArr[i * 3] = ao * (0.98 - mossHint); colArr[i * 3 + 1] = ao * (0.98 + mossHint); colArr[i * 3 + 2] = ao * (0.96 - mossHint);
+                        const ao = Math.min(1.0, Math.max(0.42, 0.58 + vec.y * 0.55 - cutDepth * 0.4 + n2 * 0.22)), moss = vec.y > 0.12 ? 0.04 : 0.0;
+                        colArr[i * 3] = ao * (0.98 - moss); colArr[i * 3 + 1] = ao * (0.98 + moss); colArr[i * 3 + 2] = ao * (0.96 - moss);
                     }
-                    geo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
-                    geo.computeVertexNormals();
-                    this.rockVariants.push(geo);
+                    geo.setAttribute('color', new THREE.BufferAttribute(colArr, 3)); geo.computeVertexNormals(); this.rockVariants.push(geo);
                 }
             },
 
             buildRealisticTreeAssets() {
-                this.treeTrunkMat = new THREE.MeshStandardMaterial({
-                    color: planetParams.trunkColor, map: this.textures.bark.albedo, normalMap: this.textures.bark.normal,
-                    roughnessMap: this.textures.bark.roughness, aoMap: this.textures.bark.ao, roughness: 0.92, metalness: 0.02
-                });
+                this.treeTrunkMat = this.pbrMat('bark', planetParams.trunkColor, { roughness: 0.92, metalness: 0.02 });
                 this.treeLeafMat = this.createTranslucentLeafMaterial(planetParams.leavesColor, true);
 
-                const coniferTrunkGeos = [];
-                const tSeg1 = new THREE.CylinderGeometry(0.18, 0.34, 2.2, 7); tSeg1.translate(0, 1.1, 0); coniferTrunkGeos.push(tSeg1);
-                const tSeg2 = new THREE.CylinderGeometry(0.06, 0.19, 3.0, 7); tSeg2.rotateZ(0.04); tSeg2.translate(0.05, 3.5, 0); coniferTrunkGeos.push(tSeg2);
-                for (let r = 0; r < 4; r++) {
-                    const ang = (r / 4) * Math.PI * 2 + 0.3, root = new THREE.CylinderGeometry(0.06, 0.16, 0.8, 5);
-                    root.rotateZ(0.65); root.rotateY(ang); root.translate(Math.cos(ang) * 0.28, 0.2, -Math.sin(ang) * 0.28);
-                    coniferTrunkGeos.push(root);
-                }
+                const coniferTrunkGeos = [], t1 = new THREE.CylinderGeometry(0.18, 0.34, 2.2, 7), t2 = new THREE.CylinderGeometry(0.06, 0.19, 3.0, 7);
+                t1.translate(0, 1.1, 0); t2.rotateZ(0.04); t2.translate(0.05, 3.5, 0); coniferTrunkGeos.push(t1, t2);
+                for (let r = 0; r < 4; r++) { const ang = (r / 4) * Math.PI * 2 + 0.3, root = new THREE.CylinderGeometry(0.06, 0.16, 0.8, 5); root.rotateZ(0.65); root.rotateY(ang); root.translate(Math.cos(ang) * 0.28, 0.2, -Math.sin(ang) * 0.28); coniferTrunkGeos.push(root); }
 
                 const coniferLeafGeos = [], coniferColFns = [];
-                const tiers = [{ y: 2.0, r: 1.55, count: 5, scaleY: 0.45 }, { y: 2.8, r: 1.25, count: 5, scaleY: 0.45 }, { y: 3.6, r: 0.98, count: 4, scaleY: 0.48 }, { y: 4.35, r: 0.68, count: 4, scaleY: 0.52 }, { y: 5.0, r: 0.42, count: 1, scaleY: 0.85 }];
-                tiers.forEach((tier, tIdx) => {
+                [{ y: 2.0, r: 1.55, count: 5, scaleY: 0.45 }, { y: 2.8, r: 1.25, count: 5, scaleY: 0.45 }, { y: 3.6, r: 0.98, count: 4, scaleY: 0.48 }, { y: 4.35, r: 0.68, count: 4, scaleY: 0.52 }, { y: 5.0, r: 0.42, count: 1, scaleY: 0.85 }].forEach((tier, tIdx) => {
                     for (let b = 0; b < tier.count; b++) {
-                        const ang = (b / tier.count) * Math.PI * 2 + tIdx * 0.7;
-                        const bough = new THREE.IcosahedronGeometry(tier.count === 1 ? 0.55 : 0.62 * (1 - tIdx * 0.1), 1), pos = bough.attributes.position;
-                        for (let k = 0; k < pos.count; k++) {
-                            const vx = pos.getX(k), vy = pos.getY(k), vz = pos.getZ(k), jit = 0.82 + 0.36 * this.hash2(vx * 7 + b, vz * 11 + tIdx, 13);
-                            pos.setXYZ(k, vx * 1.35 * jit, vy * tier.scaleY * jit, vz * 0.95 * jit);
-                        }
-                        if (tier.count > 1) { bough.rotateZ(-0.28); bough.rotateY(ang); bough.translate(Math.cos(ang) * (tier.r * 0.58), tier.y, -Math.sin(ang) * (tier.r * 0.58)); }
-                        else { bough.translate(0.05, tier.y, 0); }
-                        coniferLeafGeos.push(bough);
-                        coniferColFns.push((px, py, pz) => Math.min(1.0, 0.48 + 0.25 * (py / 5.5) + 0.35 * (Math.sqrt(px * px + pz * pz) / 1.8)));
+                        const ang = (b / tier.count) * Math.PI * 2 + tIdx * 0.7, bough = new THREE.IcosahedronGeometry(tier.count === 1 ? 0.55 : 0.62 * (1 - tIdx * 0.1), 1), pos = bough.attributes.position;
+                        for (let k = 0; k < pos.count; k++) { const vx = pos.getX(k), vy = pos.getY(k), vz = pos.getZ(k), jit = 0.82 + 0.36 * this.hash2(vx * 7 + b, vz * 11 + tIdx, 13); pos.setXYZ(k, vx * 1.35 * jit, vy * tier.scaleY * jit, vz * 0.95 * jit); }
+                        if (tier.count > 1) { bough.rotateZ(-0.28); bough.rotateY(ang); bough.translate(Math.cos(ang) * (tier.r * 0.58), tier.y, -Math.sin(ang) * (tier.r * 0.58)); } else bough.translate(0.05, tier.y, 0);
+                        coniferLeafGeos.push(bough); coniferColFns.push((px, py, pz) => Math.min(1.0, 0.48 + 0.25 * (py / 5.5) + 0.35 * (Math.sqrt(px * px + pz * pz) / 1.8)));
                     }
                 });
 
-                const oakTrunkGeos = [];
-                const oMain = new THREE.CylinderGeometry(0.24, 0.42, 2.3, 8); oMain.translate(0, 1.15, 0); oakTrunkGeos.push(oMain);
-                for (let r = 0; r < 4; r++) {
-                    const ang = (r / 4) * Math.PI * 2, root = new THREE.CylinderGeometry(0.07, 0.18, 0.9, 5);
-                    root.rotateZ(0.72); root.rotateY(ang); root.translate(Math.cos(ang) * 0.32, 0.22, -Math.sin(ang) * 0.32);
-                    oakTrunkGeos.push(root);
-                }
+                const oakTrunkGeos = [], oMain = new THREE.CylinderGeometry(0.24, 0.42, 2.3, 8); oMain.translate(0, 1.15, 0); oakTrunkGeos.push(oMain);
+                for (let r = 0; r < 4; r++) { const ang = (r / 4) * Math.PI * 2, root = new THREE.CylinderGeometry(0.07, 0.18, 0.9, 5); root.rotateZ(0.72); root.rotateY(ang); root.translate(Math.cos(ang) * 0.32, 0.22, -Math.sin(ang) * 0.32); oakTrunkGeos.push(root); }
                 const oakLeafGeos = [], oakColFns = [];
                 [{ tilt: 0.62, rotY: 0.2, len: 1.7, r1: 0.11, r2: 0.20 }, { tilt: 0.58, rotY: 1.9, len: 1.8, r1: 0.10, r2: 0.19 }, { tilt: 0.65, rotY: 3.6, len: 1.6, r1: 0.11, r2: 0.18 }, { tilt: 0.48, rotY: 5.1, len: 1.7, r1: 0.10, r2: 0.18 }].forEach((bc, bIdx) => {
-                    const br = new THREE.CylinderGeometry(bc.r1, bc.r2, bc.len, 6);
-                    br.translate(0, bc.len * 0.5, 0); br.rotateZ(bc.tilt); br.rotateY(bc.rotY); br.translate(0, 2.0, 0); oakTrunkGeos.push(br);
+                    const br = new THREE.CylinderGeometry(bc.r1, bc.r2, bc.len, 6); br.translate(0, bc.len * 0.5, 0); br.rotateZ(bc.tilt); br.rotateY(bc.rotY); br.translate(0, 2.0, 0); oakTrunkGeos.push(br);
                     for (let l = 0; l < 2; l++) {
                         const lobe = new THREE.IcosahedronGeometry(0.95 - l * 0.18, 1), pos = lobe.attributes.position;
-                        for (let k = 0; k < pos.count; k++) {
-                            const vx = pos.getX(k), vy = pos.getY(k), vz = pos.getZ(k), jit = 0.78 + 0.42 * this.hash2(vx * 9 + bIdx, vy * 7 + l, 42);
-                            pos.setXYZ(k, vx * 1.15 * jit, vy * 0.78 * jit, vz * 1.15 * jit);
-                        }
+                        for (let k = 0; k < pos.count; k++) { const vx = pos.getX(k), vy = pos.getY(k), vz = pos.getZ(k), jit = 0.78 + 0.42 * this.hash2(vx * 9 + bIdx, vy * 7 + l, 42); pos.setXYZ(k, vx * 1.15 * jit, vy * 0.78 * jit, vz * 1.15 * jit); }
                         const dist = 0.95 + l * 0.42, ang = bc.rotY + (l - 0.5) * 0.45;
                         lobe.translate(-Math.sin(bc.tilt) * Math.cos(ang) * dist, 2.8 + l * 0.45, Math.sin(bc.tilt) * Math.sin(ang) * dist);
-                        oakLeafGeos.push(lobe);
-                        oakColFns.push((px, py, pz) => Math.min(1.0, 0.42 + 0.35 * ((py - 2.0) / 2.2) + 0.25 * Math.min(1, Math.sqrt(px*px + pz*pz) / 1.5)));
+                        oakLeafGeos.push(lobe); oakColFns.push((px, py, pz) => Math.min(1.0, 0.42 + 0.35 * ((py - 2.0) / 2.2) + 0.25 * Math.min(1, Math.sqrt(px*px + pz*pz) / 1.5)));
                     }
                 });
                 const crownTop = new THREE.IcosahedronGeometry(1.15, 1), cPos = crownTop.attributes.position;
-                for (let k = 0; k < cPos.count; k++) {
-                    const vx = cPos.getX(k), vy = cPos.getY(k), vz = cPos.getZ(k), jit = 0.8 + 0.38 * this.hash2(vx * 5, vz * 7, 91);
-                    cPos.setXYZ(k, vx * 1.2 * jit, vy * 0.75 * jit, vz * 1.2 * jit);
-                }
-                crownTop.translate(0, 3.85, 0); oakLeafGeos.push(crownTop);
-                oakColFns.push((px, py) => Math.min(1.0, 0.55 + 0.45 * ((py - 3.0) / 1.6)));
+                for (let k = 0; k < cPos.count; k++) { const vx = cPos.getX(k), vy = cPos.getY(k), vz = cPos.getZ(k), jit = 0.8 + 0.38 * this.hash2(vx * 5, vz * 7, 91); cPos.setXYZ(k, vx * 1.2 * jit, vy * 0.75 * jit, vz * 1.2 * jit); }
+                crownTop.translate(0, 3.85, 0); oakLeafGeos.push(crownTop); oakColFns.push((px, py) => Math.min(1.0, 0.55 + 0.45 * ((py - 3.0) / 1.6)));
 
                 this.treeVariants = [
                     { trunkGeo: this.mergeGeometries(coniferTrunkGeos), leafGeo: this.mergeGeometries(coniferLeafGeos, coniferColFns) },
@@ -604,17 +490,14 @@
             },
 
             buildPBRTextureSet(size, seed, styleFn) {
-                const albedoCanvas = document.createElement('canvas'), normalCanvas = document.createElement('canvas');
-                const roughCanvas = document.createElement('canvas'), heightCanvas = document.createElement('canvas'), aoCanvas = document.createElement('canvas');
+                const albedoCanvas = document.createElement('canvas'), normalCanvas = document.createElement('canvas'), roughCanvas = document.createElement('canvas'), heightCanvas = document.createElement('canvas'), aoCanvas = document.createElement('canvas');
                 [albedoCanvas, normalCanvas, roughCanvas, heightCanvas, aoCanvas].forEach(c => { c.width = size; c.height = size; });
                 const aCtx = albedoCanvas.getContext('2d'), nCtx = normalCanvas.getContext('2d'), rCtx = roughCanvas.getContext('2d'), hCtx = heightCanvas.getContext('2d'), oCtx = aoCanvas.getContext('2d');
-                const aImg = aCtx.createImageData(size, size), rImg = rCtx.createImageData(size, size), hImg = hCtx.createImageData(size, size), oImg = oCtx.createImageData(size, size), nImg = nCtx.createImageData(size, size);
-                const heights = new Float32Array(size * size);
+                const aImg = aCtx.createImageData(size, size), rImg = rCtx.createImageData(size, size), hImg = hCtx.createImageData(size, size), oImg = oCtx.createImageData(size, size), nImg = nCtx.createImageData(size, size), heights = new Float32Array(size * size);
                 for (let y = 0; y < size; y++) {
                     const v = y / size;
                     for (let x = 0; x < size; x++) {
-                        const u = x / size, res = styleFn(u, v, seed), idx = y * size + x, p = idx * 4;
-                        heights[idx] = res.h;
+                        const u = x / size, res = styleFn(u, v, seed), idx = y * size + x, p = idx * 4; heights[idx] = res.h;
                         aImg.data[p] = Math.min(255, Math.max(0, res.r * 255)); aImg.data[p + 1] = Math.min(255, Math.max(0, res.g * 255)); aImg.data[p + 2] = Math.min(255, Math.max(0, res.b * 255)); aImg.data[p + 3] = 255;
                         const rv = Math.min(255, Math.max(0, res.rough * 255)); rImg.data[p] = rImg.data[p + 1] = rImg.data[p + 2] = rv; rImg.data[p + 3] = 255;
                         const hv = Math.min(255, Math.max(0, res.h * 255)); hImg.data[p] = hImg.data[p + 1] = hImg.data[p + 2] = hv; hImg.data[p + 3] = 255;
@@ -629,16 +512,13 @@
                         const tl = heights[ym * size + xm], t = heights[ym * size + x], tr = heights[ym * size + xp], l = heights[y * size + xm], r = heights[y * size + xp], bl = heights[yp * size + xm], b = heights[yp * size + x], br = heights[yp * size + xp];
                         let nx = -((tr + 2 * r + br) - (tl + 2 * l + bl)) * strength, ny = -((bl + 2 * b + br) - (tl + 2 * t + tr)) * strength, nz = 1.0;
                         const len = Math.sqrt(nx * nx + ny * ny + nz * nz); nx /= len; ny /= len; nz /= len;
-                        const p = (y * size + x) * 4;
-                        nImg.data[p] = (nx * 0.5 + 0.5) * 255; nImg.data[p + 1] = (ny * 0.5 + 0.5) * 255; nImg.data[p + 2] = (nz * 0.5 + 0.5) * 255; nImg.data[p + 3] = 255;
+                        const p = (y * size + x) * 4; nImg.data[p] = (nx * 0.5 + 0.5) * 255; nImg.data[p + 1] = (ny * 0.5 + 0.5) * 255; nImg.data[p + 2] = (nz * 0.5 + 0.5) * 255; nImg.data[p + 3] = 255;
                     }
                 }
                 aCtx.putImageData(aImg, 0, 0); nCtx.putImageData(nImg, 0, 0); rCtx.putImageData(rImg, 0, 0); hCtx.putImageData(hImg, 0, 0); oCtx.putImageData(oImg, 0, 0);
                 const makeTex = (canvas, isSRGB) => {
-                    const tex = new THREE.CanvasTexture(canvas);
-                    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8;
-                    if (isSRGB) tex.colorSpace = THREE.SRGBColorSpace;
-                    return tex;
+                    const tex = new THREE.CanvasTexture(canvas); tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8;
+                    if (isSRGB) tex.colorSpace = THREE.SRGBColorSpace; return tex;
                 };
                 return { albedo: makeTex(albedoCanvas, true), normal: makeTex(normalCanvas, false), roughness: makeTex(roughCanvas, false), height: makeTex(heightCanvas, false), ao: makeTex(aoCanvas, false) };
             },
@@ -673,6 +553,391 @@
                     const brush = this.fbmTile(u * 0.25, v * 4.0, 16, 2, s), panel = (Math.abs((u * 4) % 1 - 0.5) > 0.47 || Math.abs((v * 4) % 1 - 0.5) > 0.47) ? 0.25 : 0.85, h = panel * 0.75 + brush * 0.25;
                     return { r: 0.75 * h, g: 0.78 * h, b: 0.82 * h, h, rough: panel < 0.5 ? 0.7 : 0.22 + brush * 0.15, ao: panel < 0.5 ? 0.4 : 0.95 };
                 });
+                // New Photoscanned Asset Textures: Concrete, Armored Plating, Architectural Brick, Roof Shingles, Solar Matrix, Tire Tread
+                this.textures.concrete = this.buildPBRTextureSet(sz, 8, (u, v, s) => {
+                    const grain = this.fbmTile(u, v, 16, 4, s), pit = this.fbmTile(u, v, 32, 2, s + 41), seam = (Math.abs((u * 2) % 1 - 0.5) > 0.48 || Math.abs((v * 4) % 1 - 0.5) > 0.48) ? 0.35 : 0.85;
+                    const h = seam * (0.65 + grain * 0.25 + pit * 0.1), ao = seam < 0.5 ? 0.45 : 0.65 + grain * 0.35, c = (0.58 + grain * 0.22) * ao;
+                    return { r: c * 1.01, g: c, b: c * 0.97, h, rough: 0.80 + pit * 0.18, ao };
+                });
+                this.textures.armor = this.buildPBRTextureSet(sz, 9, (u, v, s) => {
+                    const wear = this.fbmTile(u, v, 12, 3, s), scratch = this.fbmTile(u * 4.0, v * 0.5, 16, 2, s + 63);
+                    const fu = (u * 4) % 1, fv = (v * 4) % 1, seam = (Math.abs(fu - 0.5) > 0.47 || Math.abs(fv - 0.5) > 0.47) ? 0.2 : 0.85;
+                    const rivet = ((Math.hypot(fu - 0.12, fv - 0.12) < 0.045) || (Math.hypot(fu - 0.88, fv - 0.88) < 0.045)) ? 1.0 : seam;
+                    const h = rivet * 0.78 + wear * 0.14 + scratch * 0.08, edgeBright = seam < 0.5 ? 0.45 : 0.85 + scratch * 0.2;
+                    return { r: 0.88 * edgeBright, g: 0.89 * edgeBright, b: 0.92 * edgeBright, h, rough: seam < 0.5 ? 0.75 : 0.26 + wear * 0.22, ao: seam < 0.5 ? 0.38 : 0.92 };
+                });
+                this.textures.brick = this.buildPBRTextureSet(sz, 10, (u, v, s) => {
+                    const rows = 8, cols = 4, row = Math.floor(v * rows), fy = (v * rows) % 1, fx = ((u * cols + (row % 2) * 0.5) % 1);
+                    const mortar = (fy < 0.12 || fx < 0.08) ? 0.0 : 1.0, blockTone = 0.82 + 0.32 * this.hash2(Math.floor(u * cols + (row % 2) * 0.5), row, 5), tex = this.fbmTile(u, v, 24, 3, s);
+                    const h = mortar * (0.65 + tex * 0.35), ao = mortar > 0.5 ? 0.75 + tex * 0.25 : 0.35, c = (mortar > 0.5 ? blockTone : 0.55) * (0.78 + tex * 0.25);
+                    return { r: c, g: c * 0.96, b: c * 0.92, h, rough: mortar > 0.5 ? 0.78 : 0.92, ao };
+                });
+                this.textures.roof = this.buildPBRTextureSet(sz, 11, (u, v, s) => {
+                    const rows = 10, cols = 6, fy = (v * rows) % 1, row = Math.floor(v * rows), fx = ((u * cols + (row % 2) * 0.5) % 1);
+                    const gap = fx < 0.06 ? 0.25 : 1.0, bevel = fy * 0.75 + 0.25, grain = this.fbmTile(u, v, 20, 3, s), h = gap * bevel * (0.7 + grain * 0.3);
+                    const ao = gap * (0.45 + 0.55 * fy), c = (0.36 + 0.14 * this.hash2(Math.floor(u * cols), row, 19) + grain * 0.08) * ao;
+                    return { r: c * 0.95, g: c * 0.98, b: c * 1.06, h, rough: 0.72 + grain * 0.2, ao };
+                });
+                this.textures.solar = this.buildPBRTextureSet(sz, 12, (u, v, s) => {
+                    const fu = (u * 8) % 1, fv = (v * 8) % 1, grid = (fu < 0.07 || fv < 0.07) ? 0.2 : 0.85, bus = Math.abs(fu - 0.5) < 0.03 ? 0.95 : grid;
+                    const shimmer = this.fbmTile(u, v, 16, 2, s), h = bus * 0.8 + shimmer * 0.2;
+                    return { r: bus > 0.9 ? 0.85 : 0.12 + shimmer * 0.08, g: bus > 0.9 ? 0.78 : 0.28 + shimmer * 0.12, b: bus > 0.9 ? 0.45 : 0.62 + shimmer * 0.18, h, rough: grid < 0.5 ? 0.55 : 0.12, ao: grid < 0.5 ? 0.5 : 0.95 };
+                });
+                this.textures.tire = this.buildPBRTextureSet(sz, 13, (u, v, s) => {
+                    const chev = Math.sin((Math.abs(u - 0.5) * 6.0 + v * 10.0) * Math.PI * 2.0) > 0.0 ? 1.0 : 0.2, rubber = this.fbmTile(u, v, 24, 2, s);
+                    const h = chev * 0.8 + rubber * 0.2;
+                    return { r: 0.18 * (0.6 + h * 0.4), g: 0.19 * (0.6 + h * 0.4), b: 0.21 * (0.6 + h * 0.4), h, rough: 0.88, ao: chev > 0.5 ? 0.95 : 0.35 };
+                });
+            },
+
+            // =========================================================================
+            // DETAILED PHOTOSCANNED VEHICLE, ENEMY & BUILDING BUILDERS (Modern Mode)
+            // =========================================================================
+            createDetailedVehicle(colors, isEnemy, forMenu = false) {
+                const group = new THREE.Group();
+                const bodyMat = this.createClearcoatFlakeMaterial(colors.body, { metalness: 0.76, roughness: 0.22 });
+                bodyMat.normalMap = this.textures.armor.normal; bodyMat.roughnessMap = this.textures.armor.roughness; bodyMat.aoMap = this.textures.armor.ao;
+                const armorTrimMat = this.pbrMat('armor', 0x2a2e35, { metalness: 0.8, roughness: 0.35 });
+                const treadMat = this.pbrMat('tire', colors.track, { roughness: 0.88, metalness: 0.18 });
+                const gunMat = this.pbrMat('metal', colors.rifle, { metalness: 0.9, roughness: 0.22 });
+                const glowMat = new THREE.MeshBasicMaterial({ color: isEnemy ? new THREE.Color(4.5, 0.3, 0.2) : new THREE.Color(0.2, 4.0, 2.5) });
+
+                // Main armored hull (must be children[0] cleanly)
+                const hull = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.85, 3.6), bodyMat);
+                hull.position.y = 0.72; group.add(hull);
+
+                // Sloped front glacis armor & rear engine deck
+                const glacis = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.5, 1.1), armorTrimMat);
+                glacis.rotation.x = 0.38; glacis.position.set(0, 0.78, -1.75); group.add(glacis);
+                const rearDeck = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.35, 0.9), armorTrimMat);
+                rearDeck.position.set(0, 1.18, 1.25); group.add(rearDeck);
+
+                // Twin rugged treads + side armor skirts + inner road wheels
+                const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.55, 10);
+                [-1.18, 1.18].forEach(sx => {
+                    const track = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.68, 4.1), treadMat); track.position.set(sx, 0.34, 0); group.add(track);
+                    const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.32, 3.8), armorTrimMat); skirt.position.set(sx * 1.14, 0.62, 0); group.add(skirt);
+                    for (let wz = -1.4; wz <= 1.41; wz += 0.7) {
+                        const wh = new THREE.Mesh(wheelGeo, gunMat); wh.rotation.z = Math.PI / 2; wh.position.set(sx, 0.34, wz); group.add(wh);
+                    }
+                });
+
+                // Armored Turret + Optics + Barrels
+                const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.85, 0.55, 8), bodyMat);
+                turret.position.set(0, 1.38, -0.1); group.add(turret);
+                const visor = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.14, 0.15), glowMat);
+                visor.position.set(0, 1.45, -0.78); group.add(visor);
+                const tailGlow = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 0.1), glowMat);
+                tailGlow.position.set(0, 0.82, 1.82); group.add(tailGlow);
+
+                if (isEnemy) {
+                    // Menacing twin heavy cannons + angled front ram spikes
+                    [-0.24, 0.24].forEach(bx => {
+                        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 2.6, 8), gunMat);
+                        barrel.rotation.x = Math.PI / 2; barrel.position.set(bx, 1.38, -1.25); group.add(barrel);
+                        const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.25, 8), armorTrimMat);
+                        muzzle.rotation.x = Math.PI / 2; muzzle.position.set(bx, 1.38, -2.5); group.add(muzzle);
+                    });
+                    const ramL = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.7, 4), armorTrimMat); ramL.rotation.x = -Math.PI / 2; ramL.position.set(-0.75, 0.45, -2.2);
+                    const ramR = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.7, 4), armorTrimMat); ramR.rotation.x = -Math.PI / 2; ramR.position.set(0.75, 0.45, -2.2);
+                    group.add(ramL, ramR);
+                } else {
+                    // Trooper railgun barrel + radar pod
+                    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.13, 2.7, 10), gunMat);
+                    barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 1.4, -1.25); group.add(barrel);
+                    const radar = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.18, 8), armorTrimMat);
+                    radar.position.set(0.45, 1.72, 0.2); group.add(radar);
+                }
+
+                if (!forMenu) {
+                    group.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+                    group.scale.set(0.4, 0.4, 0.4);
+                } else {
+                    group.scale.set(1.0, 1.0, 1.0);
+                }
+                return group;
+            },
+
+            createDetailedHarvester(options, forMenu = false) {
+                const group = new THREE.Group();
+                const cabMat = this.createClearcoatFlakeMaterial(options.cab || 0x0055cc, { metalness: 0.74, roughness: 0.24 });
+                cabMat.normalMap = this.textures.armor.normal; cabMat.roughnessMap = this.textures.armor.roughness;
+                const bedMat = this.pbrMat('armor', options.bed || 0x777777, { metalness: 0.68, roughness: 0.38 });
+                const frameMat = this.pbrMat('metal', 0x333840, { metalness: 0.85, roughness: 0.3 });
+                const tireMat = this.pbrMat('tire', options.wheels || 0x222222, { roughness: 0.9, metalness: 0.12 });
+                const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x08283c, metalness: 0.85, roughness: 0.08, clearcoat: 1.0 });
+                const amberGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.0, 2.2, 0.2) });
+
+                const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.4, 5.1), frameMat); chassis.position.y = 0.7; group.add(chassis);
+                const bed = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.95, 3.4), bedMat); bed.position.set(0, 1.35, 0.75); group.add(bed);
+                // Side ribs on dump bed
+                for (let z = -0.6; z <= 2.1; z += 0.9) {
+                    const rib = new THREE.Mesh(new THREE.BoxGeometry(2.74, 0.85, 0.18), frameMat); rib.position.set(0, 1.35, z); group.add(rib);
+                }
+                // Gold ore chunks inside cargo bay
+                const oreGeo = new THREE.DodecahedronGeometry(0.45, 0);
+                [[-0.5, 1.85, 0.4], [0.4, 1.88, 0.8], [0, 1.92, 1.3], [-0.4, 1.82, 1.5]].forEach(p => {
+                    const chunk = new THREE.Mesh(oreGeo, this.oreMat); chunk.position.set(p[0], p[1], p[2]); group.add(chunk);
+                });
+
+                const cab = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.65, 1.8), cabMat); cab.position.set(0, 1.72, -1.75); group.add(cab);
+                const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.65, 0.15), glassMat); windshield.position.set(0, 2.05, -2.62); group.add(windshield);
+                const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.25, 8), amberGlow); beacon.position.set(0, 2.65, -1.7); group.add(beacon);
+                [-0.85, 0.85].forEach(ex => {
+                    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.6, 8), frameMat); pipe.position.set(ex, 2.2, -0.95); group.add(pipe);
+                });
+
+                const wheelGeom = new THREE.CylinderGeometry(0.55, 0.55, 0.52, 14), hubGeom = new THREE.CylinderGeometry(0.28, 0.28, 0.56, 8);
+                [[-1.38, 0.58, -1.65], [1.38, 0.58, -1.65], [-1.38, 0.58, 0.2], [1.38, 0.58, 0.2], [-1.38, 0.58, 1.8], [1.38, 0.58, 1.8]].forEach(pos => {
+                    const wheel = new THREE.Mesh(wheelGeom, tireMat); wheel.rotation.z = Math.PI / 2; wheel.position.set(pos[0], pos[1], pos[2]);
+                    const hub = new THREE.Mesh(hubGeom, frameMat); hub.rotation.z = Math.PI / 2; hub.position.set(pos[0], pos[1], pos[2]);
+                    group.add(wheel, hub);
+                });
+                if (!forMenu) { group.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); group.scale.set(0.4, 0.4, 0.4); }
+                else { group.scale.set(0.85, 0.85, 0.85); }
+                return group;
+            },
+
+            createDetailedWall(forMenu = false) {
+                const group = new THREE.Group();
+                const concMat = this.pbrMat('concrete', 0xb6bac0, { roughness: 0.85, metalness: 0.08 });
+                const steelMat = this.pbrMat('metal', 0x555b65, { metalness: 0.8, roughness: 0.32 });
+                const core = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.7, 0.65), concMat); core.position.y = 1.35; group.add(core);
+                const cap = new THREE.Mesh(new THREE.BoxGeometry(6.1, 0.32, 0.92), steelMat); cap.position.y = 2.84; group.add(cap);
+                const plinth = new THREE.Mesh(new THREE.BoxGeometry(6.1, 0.4, 0.98), concMat); plinth.position.y = 0.2; group.add(plinth);
+                [-2.65, 0, 2.65].forEach(px => {
+                    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.65, 2.95, 0.95), concMat); pillar.position.set(px, 1.47, 0); group.add(pillar);
+                });
+                const beaconMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.5, 2.0, 0.4) });
+                [-2.65, 2.65].forEach(px => { const b = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 1.0), beaconMat); b.position.set(px, 2.65, 0); group.add(b); });
+                if (!forMenu) { group.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); }
+                else { group.position.y = -1.2; group.scale.set(0.75, 0.75, 0.75); }
+                return group;
+            },
+
+            createDetailedPyramid(forMenu = false) {
+                const group = new THREE.Group();
+                const stoneMat = this.pbrMat('concrete', 0x3b4048, { roughness: 0.8, metalness: 0.15 });
+                const solarMat = this.pbrMat('solar', 0xffd244, { metalness: 0.88, roughness: 0.15, emissive: new THREE.Color(0.55, 0.38, 0.05), emissiveIntensity: 0.6 });
+                const frameMat = this.createClearcoatFlakeMaterial(0xd4af37, { metalness: 0.92, roughness: 0.18 });
+                const coreGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.0, 3.2, 0.8) });
+
+                const base1 = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.55, 4.8), stoneMat); base1.position.y = 0.27;
+                const base2 = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.45, 4.1), stoneMat); base2.position.y = 0.75;
+                const body = new THREE.Mesh(new THREE.ConeGeometry(2.7, 3.8, 4), solarMat); body.position.y = 2.85; body.rotation.y = Math.PI / 4;
+                const ribFrame = new THREE.Mesh(new THREE.ConeGeometry(2.8, 3.9, 4), new THREE.MeshStandardMaterial({ color: 0xd4af37, wireframe: true, metalness: 0.9, roughness: 0.2 }));
+                ribFrame.position.y = 2.85; ribFrame.rotation.y = Math.PI / 4;
+                const apex = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), coreGlow); apex.position.y = 5.1;
+                const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.08, 8, 24), frameMat); ring.rotation.x = Math.PI / 2; ring.position.y = 4.25;
+                group.add(base1, base2, body, ribFrame, apex, ring);
+                if (!forMenu) { group.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); }
+                else { group.position.y = -2.0; group.scale.set(0.85, 0.85, 0.85); }
+                return group;
+            },
+
+            createDetailedTowerLight(forMenu = false) {
+                const group = new THREE.Group();
+                const concMat = this.pbrMat('concrete', 0x70757d, { roughness: 0.85 });
+                const metalMat = this.pbrMat('metal', 0x808892, { metalness: 0.85, roughness: 0.28 });
+                const solarMat = this.pbrMat('solar', 0x2255aa, { metalness: 0.8, roughness: 0.14 });
+                const bulbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.5, 4.2, 3.0) });
+
+                const footing = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.15, 0.55, 8), concMat); footing.position.y = 0.27;
+                const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.65, 0.7, 8), metalMat); collar.position.y = 0.85;
+                const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.32, 4.6, 10), metalMat); mast.position.y = 3.2;
+                const crossArm = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.2, 0.25), metalMat); crossArm.position.y = 5.45;
+                group.add(footing, collar, mast, crossArm);
+
+                [-0.75, 0.75].forEach(lx => {
+                    const hood = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.38, 0.45), metalMat); hood.position.set(lx, 5.55, -0.15); hood.rotation.x = 0.25;
+                    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.28, 0.08), bulbMat); panel.position.set(lx, 5.50, -0.36); panel.rotation.x = 0.25;
+                    group.add(hood, panel);
+                });
+                const solarWing = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.8), solarMat); solarWing.position.set(0, 4.5, 0.45); solarWing.rotation.x = -0.45; group.add(solarWing);
+                const topBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(4.0, 0.3, 0.2) })); topBeacon.position.y = 5.8; group.add(topBeacon);
+
+                if (!forMenu) {
+                    const towerLight = new THREE.PointLight(0xffffee, 3000, 150); towerLight.position.y = 5.5; group.add(towerLight);
+                    group.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+                } else { group.position.y = -2.4; group.scale.set(0.85, 0.85, 0.85); }
+                return group;
+            },
+
+            createDetailedTrooperTower(forMenu = false) {
+                const group = new THREE.Group();
+                const concMat = this.pbrMat('concrete', 0x555a62, { roughness: 0.85, metalness: 0.12 });
+                const metalMat = this.pbrMat('metal', 0x3a4048, { metalness: 0.85, roughness: 0.32 });
+                const headMat = this.createClearcoatFlakeMaterial(0x008f48, { metalness: 0.78, roughness: 0.22 });
+                headMat.normalMap = this.textures.armor.normal; headMat.roughnessMap = this.textures.armor.roughness;
+                const visorMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 4.2, 2.5) });
+
+                const base = new THREE.Mesh(new THREE.CylinderGeometry(1.85, 2.45, 1.9, 8), concMat); base.position.y = 0.95; group.add(base);
+                for (let f = 0; f < 4; f++) {
+                    const ang = (f / 4) * Math.PI * 2 + Math.PI / 4, fin = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.5, 0.9), concMat);
+                    fin.position.set(Math.cos(ang) * 1.9, 0.75, Math.sin(ang) * 1.9); fin.rotation.y = -ang + Math.PI / 2; group.add(fin);
+                }
+                const ring = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.65, 0.35, 12), metalMat); ring.position.y = 2.05; group.add(ring);
+
+                const head = new THREE.Group(); head.name = 'turretHead'; head.position.y = 2.65;
+                const dome = new THREE.Mesh(new THREE.SphereGeometry(1.38, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.65), headMat); dome.position.y = -0.2; head.add(dome);
+                const chin = new THREE.Mesh(new THREE.CylinderGeometry(1.38, 1.25, 0.55, 12), metalMat); chin.position.y = -0.35; head.add(chin);
+                [-0.45, 0.45].forEach(bx => {
+                    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 2.4, 8), metalMat); b.rotation.x = Math.PI / 2; b.position.set(bx, 0.05, -1.45); head.add(b);
+                });
+                const ammoL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.65, 1.1), metalMat); ammoL.position.set(-1.45, 0.0, 0.1);
+                const ammoR = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.65, 1.1), metalMat); ammoR.position.set(1.45, 0.0, 0.1);
+                const optic = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.22, 0.2), visorMat); optic.position.set(0, 0.45, -1.22);
+                const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.1, 0.25, 10), metalMat); dish.rotation.x = 0.7; dish.position.set(0.6, 1.05, 0.5);
+                head.add(ammoL, ammoR, optic, dish); group.add(head);
+
+                if (!forMenu) { group.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); }
+                else { group.position.y = -1.3; group.scale.set(0.9, 0.9, 0.9); }
+                return group;
+            },
+
+            createDetailedHouse(defaultColor = '#8B4513', forMenu = false) {
+                const group = new THREE.Group();
+                group.userData.color = defaultColor;
+                const plinthMat = this.pbrMat('concrete', 0x62666d, { roughness: 0.88 });
+                const wallMat = this.pbrMat('brick', defaultColor, { roughness: 0.78, metalness: 0.04 });
+                const roofMat = this.pbrMat('roof', 0x5c3626, { roughness: 0.72, metalness: 0.08 });
+                const frameMat = this.pbrMat('bark', 0x3b2618, { roughness: 0.85 });
+                const solarMat = this.pbrMat('solar', 0x2255aa, { metalness: 0.8, roughness: 0.14 });
+                const winGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.2, 1.1) });
+
+                const plinth = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.35, 3.8), plinthMat); plinth.position.y = 0.17; group.add(plinth);
+                const body = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.0, 3.5), wallMat); body.name = "mainBody"; body.position.y = 1.3; group.add(body);
+                const roof = new THREE.Mesh(new THREE.ConeGeometry(2.55, 1.65, 4), roofMat); roof.rotation.y = Math.PI / 4; roof.position.y = 3.05; group.add(roof);
+                const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.3, 0.45), plinthMat); chimney.position.set(0.95, 3.25, -0.75); group.add(chimney);
+                const solar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 0.9), solarMat); solar.position.set(-0.55, 3.08, 0.65); solar.rotation.x = 0.65; solar.rotation.y = -0.35; group.add(solar);
+
+                // Framed glowing windows + front door porch
+                [[-0.75, 1.4, 1.77], [0.75, 1.4, 1.77], [-0.75, 1.4, -1.77], [0.75, 1.4, -1.77]].forEach(p => {
+                    const fr = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.65, 0.12), frameMat); fr.position.set(p[0], p[1], p[2]);
+                    const gl = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.48, 0.14), winGlow); gl.position.set(p[0], p[1], p[2]);
+                    group.add(fr, gl);
+                });
+                const door = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.2, 0.12), frameMat); door.position.set(1.51, 0.95, 0); door.rotation.y = Math.PI / 2;
+                const awning = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.1, 0.6), roofMat); awning.position.set(1.75, 1.65, 0); awning.rotation.z = -0.25;
+                group.add(door, awning);
+
+                if (!forMenu) {
+                    const light = new THREE.PointLight(0xffffaa, 50, 20); light.position.y = 2.2; group.add(light);
+                    group.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+                } else { group.position.y = -1.6; group.scale.set(0.9, 0.9, 0.9); }
+                return group;
+            },
+
+            createDetailedTradeCenter(forMenu = false) {
+                const skyscraper = new THREE.Group();
+                const plazaMat = this.pbrMat('concrete', 0x4b525c, { roughness: 0.78 });
+                const glassMat = this.createClearcoatFlakeMaterial(0x6ba6ff, { metalness: 0.88, roughness: 0.12 });
+                glassMat.normalMap = this.textures.solar.normal; glassMat.roughnessMap = this.textures.solar.roughness;
+                const frameMat = this.pbrMat('metal', 0x2b3340, { metalness: 0.88, roughness: 0.25 });
+                const winGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2.3, 1.6) });
+                const cyanGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 3.8, 4.5) });
+
+                const podium = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.6, 5.2), plazaMat); podium.position.y = 0.8; skyscraper.add(podium);
+                const mainBody = new THREE.Mesh(new THREE.BoxGeometry(3.8, 13.8, 3.8), glassMat); mainBody.position.y = 8.4; skyscraper.add(mainBody);
+                const upper = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.2, 2.6), frameMat); upper.position.y = 16.0; skyscraper.add(upper);
+
+                // Exo-frame corner pillars
+                [[-1.95, -1.95], [1.95, -1.95], [-1.95, 1.95], [1.95, 1.95]].forEach(([cx, cz]) => {
+                    const col = new THREE.Mesh(new THREE.BoxGeometry(0.42, 15.2, 0.42), frameMat); col.position.set(cx, 7.8, cz); skyscraper.add(col);
+                });
+                const holoBand = new THREE.Mesh(new THREE.BoxGeometry(4.25, 0.45, 4.25), cyanGlow); holoBand.position.y = 11.5; skyscraper.add(holoBand);
+                const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.18, 3.2, 6), frameMat); spire.position.y = 18.6; skyscraper.add(spire);
+                const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), cyanGlow); beacon.position.y = 20.2; skyscraper.add(beacon);
+
+                const wGeom = new THREE.BoxGeometry(0.1, 0.42, 2.9);
+                for (let y = 2.6; y < 14.5; y += 1.4) {
+                    const w1 = new THREE.Mesh(wGeom, winGlow); w1.position.set(1.94, y, 0);
+                    const w2 = new THREE.Mesh(wGeom, winGlow); w2.position.set(-1.94, y, 0);
+                    const w3 = new THREE.Mesh(wGeom.clone().rotateY(Math.PI/2), winGlow); w3.position.set(0, y, 1.94);
+                    const w4 = new THREE.Mesh(wGeom.clone().rotateY(Math.PI/2), winGlow); w4.position.set(0, y, -1.94);
+                    skyscraper.add(w1, w2, w3, w4);
+                }
+
+                if (!forMenu) {
+                    const l1 = new THREE.PointLight(0xffffdd, 200, 40); l1.position.y = 5;
+                    const l2 = new THREE.PointLight(0xffffdd, 200, 40); l2.position.y = 12;
+                    skyscraper.add(l1, l2);
+                    skyscraper.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+                } else { skyscraper.position.y = -3.4; skyscraper.scale.set(0.36, 0.36, 0.36); }
+                return skyscraper;
+            },
+
+            createDetailedSkyscraper(defaultColor = '#e0e0e0', forMenu = false) {
+                const skyscraper = new THREE.Group(); skyscraper.userData.color = defaultColor;
+                const podiumMat = this.pbrMat('concrete', 0x5c636e, { roughness: 0.78 });
+                const bodyMat = new THREE.MeshPhysicalMaterial({
+                    color: defaultColor, map: this.textures.brick.albedo, normalMap: this.textures.brick.normal,
+                    roughnessMap: this.textures.brick.roughness, aoMap: this.textures.brick.ao,
+                    metalness: 0.55, roughness: 0.25, clearcoat: 0.75, envMapIntensity: 1.3
+                });
+                const trimMat = this.pbrMat('metal', 0x8d99a8, { metalness: 0.85, roughness: 0.22 });
+                const winGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 2.3, 2.8) });
+
+                const podium = new THREE.Mesh(new THREE.BoxGeometry(6.4, 2.6, 6.4), podiumMat); podium.position.y = 1.3; skyscraper.add(podium);
+                const mainBody = new THREE.Mesh(new THREE.BoxGeometry(4.8, 21.5, 4.8), bodyMat); mainBody.name = "mainBody"; mainBody.position.y = 13.3; skyscraper.add(mainBody);
+                const crown = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.6, 3.4), trimMat); crown.position.y = 25.3; skyscraper.add(crown);
+                const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.22, 4.0, 6), trimMat); spire.position.y = 28.5; skyscraper.add(spire);
+
+                // Vertical architectural pilasters
+                [[-2.42, -2.42], [2.42, -2.42], [-2.42, 2.42], [2.42, 2.42]].forEach(([px, pz]) => {
+                    const pil = new THREE.Mesh(new THREE.BoxGeometry(0.45, 22.8, 0.45), trimMat); pil.position.set(px, 13.5, pz); skyscraper.add(pil);
+                });
+                const wGeom = new THREE.BoxGeometry(3.4, 0.55, 0.1);
+                for (let y = 3.2; y < 23.8; y += 1.45) {
+                    const w1 = new THREE.Mesh(wGeom, winGlow); w1.position.set(0, y, 2.44);
+                    const w2 = new THREE.Mesh(wGeom, winGlow); w2.position.set(0, y, -2.44);
+                    const w3 = new THREE.Mesh(wGeom.clone().rotateY(Math.PI/2), winGlow); w3.position.set(2.44, y, 0);
+                    const w4 = new THREE.Mesh(wGeom.clone().rotateY(Math.PI/2), winGlow); w4.position.set(-2.44, y, 0);
+                    skyscraper.add(w1, w2, w3, w4);
+                }
+
+                if (!forMenu) {
+                    const l1 = new THREE.PointLight(0xd4f1f9, 300, 60); l1.position.y = 8;
+                    const l2 = new THREE.PointLight(0xd4f1f9, 300, 60); l2.position.y = 20;
+                    skyscraper.add(l1, l2);
+                    skyscraper.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+                } else { skyscraper.position.y = -3.4; skyscraper.scale.set(0.24, 0.24, 0.24); }
+                return skyscraper;
+            },
+
+            createDetailedWatchTower(forMenu = false) {
+                const towerHeight = 10, group = new THREE.Group(); group.userData.topY = towerHeight;
+                const concMat = this.pbrMat('concrete', 0x5c6068, { roughness: 0.85 });
+                const steelMat = this.pbrMat('metal', 0x454d58, { metalness: 0.8, roughness: 0.35 });
+                const beaconMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.4, 3.8, 4.5) });
+
+                const footing = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.5, 0.8, 8), concMat); footing.position.y = 0.4; group.add(footing);
+                const column = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.05, towerHeight, 10), steelMat); column.position.y = towerHeight / 2; group.add(column);
+
+                // Exterior steel structural truss legs + bracing rings
+                for (let l = 0; l < 4; l++) {
+                    const ang = (l / 4) * Math.PI * 2 + Math.PI / 4;
+                    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, towerHeight - 0.5, 6), steelMat);
+                    leg.position.set(Math.cos(ang) * 1.45, (towerHeight - 0.5) * 0.5, Math.sin(ang) * 1.45);
+                    group.add(leg);
+                }
+                [3.0, 6.0, 9.0].forEach(ry => {
+                    const brace = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.08, 6, 16), steelMat);
+                    brace.rotation.x = Math.PI / 2; brace.position.y = ry; group.add(brace);
+                });
+
+                // Visible armored observation deck right at y = 10.0
+                const deck = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 1.6, 0.5, 12), steelMat); deck.position.y = towerHeight - 0.25; group.add(deck);
+                const railing = new THREE.Mesh(new THREE.TorusGeometry(2.0, 0.08, 8, 28), steelMat); railing.position.y = towerHeight + 0.65; railing.rotation.x = Math.PI / 2; group.add(railing);
+                for (let s = 0; s < 8; s++) {
+                    const ang = (s / 8) * Math.PI * 2, post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.7, 6), steelMat);
+                    post.position.set(Math.cos(ang) * 2.0, towerHeight + 0.3, Math.sin(ang) * 2.0); group.add(post);
+                }
+                const pod = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), beaconMat); pod.position.set(1.85, towerHeight + 0.85, 0); group.add(pod);
+
+                if (!forMenu) { group.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); }
+                else { group.position.y = -2.4; group.scale.set(0.45, 0.45, 0.45); }
+                return group;
             },
 
             createModernPlanetMaterial() {
@@ -927,17 +1192,12 @@
 
             updateSmoke(deltaTime) {
                 for (let i = this.smokeParticles.length - 1; i >= 0; i--) {
-                    const s = this.smokeParticles[i];
-                    s.userData.life -= deltaTime;
-                    if (s.userData.life <= 0 || !s.parent) {
-                        if (s.parent) s.parent.remove(s); s.material.dispose(); this.smokeParticles.splice(i, 1); continue;
-                    }
+                    const s = this.smokeParticles[i]; s.userData.life -= deltaTime;
+                    if (s.userData.life <= 0 || !s.parent) { if (s.parent) s.parent.remove(s); s.material.dispose(); this.smokeParticles.splice(i, 1); continue; }
                     s.position.addScaledVector(s.userData.vel, deltaTime);
                     const t = 1.0 - s.userData.life / s.userData.maxLife;
-                    s.scale.setScalar(s.userData.baseSize * (1.0 + t * 2.0));
-                    s.lookAt(camera.position);
-                    s.material.uniforms.uTime.value += deltaTime;
-                    s.material.uniforms.uLifeRatio.value = Math.sin((1.0 - t) * Math.PI * 0.5);
+                    s.scale.setScalar(s.userData.baseSize * (1.0 + t * 2.0)); s.lookAt(camera.position);
+                    s.material.uniforms.uTime.value += deltaTime; s.material.uniforms.uLifeRatio.value = Math.sin((1.0 - t) * Math.PI * 0.5);
                 }
             },
 
@@ -1038,41 +1298,24 @@
                 let focusWorld = new THREE.Vector3();
                 if (isGameMode && robot) robot.getWorldPosition(focusWorld); else if (planet) planet.getWorldPosition(focusWorld);
                 const dirToSun = sunWorldPos.clone().sub(focusWorld).normalize();
-                this.csmLights.forEach((dl, idx) => {
-                    dl.target.position.copy(focusWorld); dl.target.updateMatrixWorld();
-                    dl.position.copy(focusWorld).addScaledVector(dirToSun, idx === 0 ? 130 : 320);
-                });
+                this.csmLights.forEach((dl, idx) => { dl.target.position.copy(focusWorld); dl.target.updateMatrixWorld(); dl.position.copy(focusWorld).addScaledVector(dirToSun, idx === 0 ? 130 : 320); });
 
-                // Water Entry & Exit ONLY (Hysteresis prevents triggers while driving inside water)
                 if (planet && isGameMode) {
                     const waterSurfaceR = planetParams.radius + 0.1;
                     const actors = [robot, ...enemies, ...harvesters, ...troopers].filter(a => a && a.parent);
                     for (const act of actors) {
                         const distFromCenter = act.position.length();
-                        if (act.userData.wasInWater === undefined) {
-                            act.userData.wasInWater = (distFromCenter < waterSurfaceR);
-                        } else if (!act.userData.wasInWater && distFromCenter < (waterSurfaceR - 0.04)) {
-                            act.userData.wasInWater = true;
-                            this.triggerWaterRipple(act.position, 1.9, 9.5, 2.6, 24.0);
-                            createWaterSplash(act.position);
+                        if (act.userData.wasInWater === undefined) act.userData.wasInWater = (distFromCenter < waterSurfaceR);
+                        else if (!act.userData.wasInWater && distFromCenter < (waterSurfaceR - 0.04)) {
+                            act.userData.wasInWater = true; this.triggerWaterRipple(act.position, 1.9, 9.5, 2.6, 24.0); createWaterSplash(act.position);
                         } else if (act.userData.wasInWater && distFromCenter > (waterSurfaceR + 0.06)) {
-                            act.userData.wasInWater = false;
-                            this.triggerWaterRipple(act.position, 1.7, 9.0, 2.6, 22.0);
-                            createWaterSplash(act.position);
+                            act.userData.wasInWater = false; this.triggerWaterRipple(act.position, 1.7, 9.0, 2.6, 22.0); createWaterSplash(act.position);
                         }
                     }
 
                     if (this.frameCounter % 5 === 0) {
-                        [...harvesters, ...troopers, ...enemies].forEach(v => {
-                            if (v && v.parent && v.userData.state === 'SEEKING' && Math.random() < 0.35) {
-                                this.emitSmoke(v.position.clone().add(v.position.clone().normalize().multiplyScalar(0.8)), 0x99aabb, 0.75, 1.2, false, 2.0);
-                            }
-                        });
-                        planet.children.forEach(c => {
-                            if (c.userData.type === 'pyramid' && Math.random() < 0.22) {
-                                this.emitSmoke(c.position.clone().add(c.position.clone().normalize().multiplyScalar(2.6)), 0xffe488, 0.9, 1.6, true, 2.2);
-                            }
-                        });
+                        [...harvesters, ...troopers, ...enemies].forEach(v => { if (v && v.parent && v.userData.state === 'SEEKING' && Math.random() < 0.35) this.emitSmoke(v.position.clone().add(v.position.clone().normalize().multiplyScalar(0.8)), 0x99aabb, 0.75, 1.2, false, 2.0); });
+                        planet.children.forEach(c => { if (c.userData.type === 'pyramid' && Math.random() < 0.22) this.emitSmoke(c.position.clone().add(c.position.clone().normalize().multiplyScalar(2.6)), 0xffe488, 0.9, 1.6, true, 2.2); });
                     }
                 }
                 this.updateSmoke(deltaTime);
@@ -1090,29 +1333,20 @@
                     this.cubeCamera.position.copy(cubeTarget);
                     const wasRobotVis = robot ? robot.visible : false, wasWaterVis = water ? water.visible : false;
                     if (robot && isGameMode) robot.visible = false; if (water) water.visible = false;
-                    this.setArrayVisibility(this.staticScatter, false);
-                    this.cubeCamera.update(renderer, scene);
-                    this.setArrayVisibility(this.staticScatter, true);
+                    this.setArrayVisibility(this.staticScatter, false); this.cubeCamera.update(renderer, scene); this.setArrayVisibility(this.staticScatter, true);
                     if (water) water.visible = wasWaterVis; if (robot && isGameMode) robot.visible = wasRobotVis;
                 }
 
                 if (water && planet && cameraMode !== 'system') {
                     const planetCenter = new THREE.Vector3(); orbitalPivot.getWorldPosition(planetCenter);
-                    const refPoint = new THREE.Vector3();
-                    if (isGameMode && robot) robot.getWorldPosition(refPoint); else refPoint.copy(camera.position);
+                    const refPoint = new THREE.Vector3(); if (isGameMode && robot) robot.getWorldPosition(refPoint); else refPoint.copy(camera.position);
                     const N = refPoint.clone().sub(planetCenter).normalize(), P_water = planetCenter.clone().addScaledVector(N, planetParams.radius + 0.1);
                     this.reflectCam.position.copy(camera.position).addScaledVector(N, -2.0 * camera.position.clone().sub(P_water).dot(N));
-                    this.reflectCam.fov = camera.fov; this.reflectCam.aspect = camera.aspect; this.reflectCam.near = camera.near; this.reflectCam.far = camera.far;
-                    this.reflectCam.updateProjectionMatrix();
-                    const camFwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-                    const reflFwd = camFwd.clone().addScaledVector(N, -2.0 * camFwd.dot(N));
-                    const reflUp = camera.up.clone().addScaledVector(N, -2.0 * camera.up.dot(N)).negate();
-                    this.reflectCam.up.copy(reflUp.lengthSq() > 0.001 ? reflUp.normalize() : N);
-                    this.reflectCam.lookAt(this.reflectCam.position.clone().add(reflFwd)); this.reflectCam.updateMatrixWorld();
+                    this.reflectCam.fov = camera.fov; this.reflectCam.aspect = camera.aspect; this.reflectCam.near = camera.near; this.reflectCam.far = camera.far; this.reflectCam.updateProjectionMatrix();
+                    const camFwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion), reflFwd = camFwd.clone().addScaledVector(N, -2.0 * camFwd.dot(N)), reflUp = camera.up.clone().addScaledVector(N, -2.0 * camera.up.dot(N)).negate();
+                    this.reflectCam.up.copy(reflUp.lengthSq() > 0.001 ? reflUp.normalize() : N); this.reflectCam.lookAt(this.reflectCam.position.clone().add(reflFwd)); this.reflectCam.updateMatrixWorld();
                     this.waterUniforms.uReflectViewProj.value.multiplyMatrices(this.reflectCam.projectionMatrix, this.reflectCam.matrixWorldInverse);
-
-                    water.visible = false; if (atmosphereShell) atmosphereShell.visible = false;
-                    this.setArrayVisibility(this.oreScatter, false);
+                    water.visible = false; if (atmosphereShell) atmosphereShell.visible = false; this.setArrayVisibility(this.oreScatter, false);
                     this.waterClipPlane.setFromNormalAndCoplanarPoint(N, P_water.clone().addScaledVector(N, -0.3));
                     renderer.localClippingEnabled = true; renderer.clippingPlanes = [this.waterClipPlane];
                     renderer.setRenderTarget(this.planarReflectRT); renderer.clear(); renderer.render(scene, this.reflectCam);
@@ -1149,86 +1383,43 @@
             }
         };
 
-        // Low realistic water splashes when entering or exiting water in Modern mode
         function createWaterSplash(localPos) {
             if (!planet || renderMode !== 'modern') return;
-            const up = localPos.clone().normalize();
-            const arb = Math.abs(up.y) < 0.99 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
-            const t1 = new THREE.Vector3().crossVectors(arb, up).normalize();
-            const t2 = new THREE.Vector3().crossVectors(up, t1).normalize();
-            const splashOrigin = localPos.clone().setLength(planetParams.radius + 0.14);
-
-            // 20 low outward-spraying translucent water droplets
-            const dropGeo = new THREE.SphereGeometry(0.11, 6, 6);
+            const up = localPos.clone().normalize(), arb = Math.abs(up.y) < 0.99 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+            const t1 = new THREE.Vector3().crossVectors(arb, up).normalize(), t2 = new THREE.Vector3().crossVectors(up, t1).normalize();
+            const splashOrigin = localPos.clone().setLength(planetParams.radius + 0.14), dropGeo = new THREE.SphereGeometry(0.11, 6, 6);
             for (let i = 0; i < 20; i++) {
-                const ang = (i / 20) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
-                const radDir = t1.clone().multiplyScalar(Math.cos(ang)).addScaledVector(t2, Math.sin(ang));
-                const mat = new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xe6f8ff : 0x99dcff, transparent: true, opacity: 0.80 });
-                const drop = new THREE.Mesh(dropGeo, mat);
-                drop.position.copy(splashOrigin).addScaledVector(radDir, 0.25 + Math.random() * 0.35);
-                drop.scale.set(1.0, 0.75, 1.0);
-                // Low vertical pop (0.2 - 0.45 units max arc height) + crisp outward radial spray
-                const vel = up.clone().multiplyScalar(2.0 + Math.random() * 2.2).addScaledVector(radDir, 4.2 + Math.random() * 4.5);
-                drop.userData.velocity = vel;
-                drop.userData.life = 0.32 + Math.random() * 0.22;
-                particles.push(drop);
-                planet.add(drop);
+                const ang = (i / 20) * Math.PI * 2 + (Math.random() - 0.5) * 0.4, radDir = t1.clone().multiplyScalar(Math.cos(ang)).addScaledVector(t2, Math.sin(ang));
+                const drop = new THREE.Mesh(dropGeo, new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xe6f8ff : 0x99dcff, transparent: true, opacity: 0.80 }));
+                drop.position.copy(splashOrigin).addScaledVector(radDir, 0.25 + Math.random() * 0.35); drop.scale.set(1.0, 0.75, 1.0);
+                drop.userData.velocity = up.clone().multiplyScalar(2.0 + Math.random() * 2.2).addScaledVector(radDir, 4.2 + Math.random() * 4.5);
+                drop.userData.life = 0.32 + Math.random() * 0.22; particles.push(drop); planet.add(drop);
             }
-            // Low foaming mist puffs hugging the waterline
             for (let m = 0; m < 4; m++) {
-                const ang = (m / 4) * Math.PI * 2 + Math.random();
-                const offset = t1.clone().multiplyScalar(Math.cos(ang) * 0.6).addScaledVector(t2, Math.sin(ang) * 0.6);
+                const ang = (m / 4) * Math.PI * 2 + Math.random(), offset = t1.clone().multiplyScalar(Math.cos(ang) * 0.6).addScaledVector(t2, Math.sin(ang) * 0.6);
                 ModernEngine.emitSmoke(splashOrigin.clone().add(offset), 0xdbf4ff, 0.75, 0.48, false, 0.55);
             }
         }
 
-        // --- RANDOMIZED SIMPLEX NOISE ---
         function createSimplexNoise() {const t=(t)=>{let e=t.length;for(;e;){let o=Math.floor(Math.random()*e--);[t[e],t[o]]=[t[o],t[e]]}return t};const e=1/3,o=1/6;const a=[new THREE.Vector3(1,1,0),new THREE.Vector3(-1,1,0),new THREE.Vector3(1,-1,0),new THREE.Vector3(-1,-1,0),new THREE.Vector3(1,0,1),new THREE.Vector3(-1,0,1),new THREE.Vector3(1,0,-1),new THREE.Vector3(-1,0,-1),new THREE.Vector3(0,1,1),new THREE.Vector3(0,-1,1),new THREE.Vector3(0,1,-1),new THREE.Vector3(0,-1,-1)];const n=new Uint8Array(256);for(let t=0;t<256;t++)n[t]=t;t(n);const r=new Uint8Array(512);for(let t=0;t<256;t++)r[t]=r[t+256]=n[t];function l(t,e,o,a){return t.x*e+t.y*o+t.z*a}return{noise:(t,s,c)=>{let i,d,u,h;const m=(t+s+c)*e,p=Math.floor(t+m),f=Math.floor(s+m),g=Math.floor(c+m),y=(p+f+g)*o,v=p-y,w=f-y,b=g-y,x=t-v,T=s-w,V=c-b;let L,M,A,C,E,S;x>=T?T>=V?(L=1,M=0,A=0,C=1,E=1,S=0):x>=V?(L=1,M=0,A=0,C=1,E=0,S=1):(L=0,M=0,A=1,C=1,E=0,S=1):T<V?(L=0,M=0,A=1,C=0,E=1,S=1):x<V?(L=0,M=1,A=0,C=0,E=1,S=1):(L=0,M=1,A=0,C=1,E=1,S=0);const k=x-L+o,D=T-M+o,B=V-A+o,H=x-C+2*o,I=T-E+2*o,N=V-S+2*o,P=x-1+3*o,O=T-1+3*o,R=V-1+3*o,q=255&p,z=255&f,W=255&g,F=r[q+r[z+r[W]]]%12,G=r[q+L+r[z+M+r[W+A]]]%12,J=r[q+C+r[z+E+r[W+S]]]%12,K=r[q+1+r[z+1+r[W+1]]]%12;let Q=.6-x*x-T*T-V*V;i=Q<0?0:Q*Q*Q*Q*l(a[F],x,T,V);let U=.6-k*k-D*D-B*B;d=U<0?0:U*U*U*U*l(a[G],k,D,B);let X=.6-H*H-I*I-N*N;u=X<0?0:X*X*X*X*l(a[J],H,I,N);let Y=.6-P*P-O*O-R*R;return h=Y<0?0:Y*Y*Y*Y*l(a[K],P,O,R),32*(i+d+u+h)}}}
 
         function init() {
-            const introPage = document.getElementById('intro-page');
-            loadingOverlay = document.getElementById('loading-overlay');
-            loadingOverlay.style.display = 'none';
-
+            const introPage = document.getElementById('intro-page'); loadingOverlay = document.getElementById('loading-overlay'); loadingOverlay.style.display = 'none';
             function selectModeAndStart(chosenMode) {
-                if (introDismissed) return;
-                introDismissed = true;
-                renderMode = chosenMode;
-                introPage.style.display = 'none';
-
+                if (introDismissed) return; introDismissed = true; renderMode = chosenMode; introPage.style.display = 'none';
                 const badge = document.getElementById('mode-badge');
                 if (renderMode === 'modern') {
-                    badge.textContent = 'MODERN HDR';
-                    badge.style.display = 'inline-block';
-                    loadingOverlay.style.display = 'flex';
-                    setTimeout(() => {
-                        ModernEngine.init();
-                        generateNewPlanet();
-                        loadingOverlay.style.display = 'none';
-                    }, 30);
+                    badge.textContent = 'MODERN HDR'; badge.style.display = 'inline-block'; loadingOverlay.style.display = 'flex';
+                    setTimeout(() => { ModernEngine.init(); generateNewPlanet(); loadingOverlay.style.display = 'none'; }, 30);
                 } else {
-                    badge.textContent = 'RETRO';
-                    badge.style.display = 'inline-block';
-                    badge.style.borderColor = '#ffd700';
-                    badge.style.color = '#ffd700';
+                    badge.textContent = 'RETRO'; badge.style.display = 'inline-block'; badge.style.borderColor = '#ffd700'; badge.style.color = '#ffd700';
                     generateNewPlanet();
                 }
-
                 const elem = document.documentElement;
-                if (elem.requestFullscreen) elem.requestFullscreen().catch(() => {});
-                else if (elem.webkitRequestFullscreen) elem.webkitRequestFullscreen();
-                else if (elem.msRequestFullscreen) elem.msRequestFullscreen();
-
+                if (elem.requestFullscreen) elem.requestFullscreen().catch(() => {}); else if (elem.webkitRequestFullscreen) elem.webkitRequestFullscreen(); else if (elem.msRequestFullscreen) elem.msRequestFullscreen();
                 window.removeEventListener('keyup', handleIntroKey);
             }
-
-            function handleIntroKey(e) {
-                if (introDismissed) return;
-                const k = e.key.toLowerCase();
-                if (k === '1' || k === 'm' || k === ' ') selectModeAndStart('modern');
-                else if (k === '2' || k === 'r') selectModeAndStart('retro');
-            }
-
+            function handleIntroKey(e) { if (introDismissed) return; const k = e.key.toLowerCase(); if (k === '1' || k === 'm' || k === ' ') selectModeAndStart('modern'); else if (k === '2' || k === 'r') selectModeAndStart('retro'); }
             const btnModern = document.getElementById('btn-modern'), btnRetro = document.getElementById('btn-retro');
             btnModern.addEventListener('click', (e) => { e.stopPropagation(); selectModeAndStart('modern'); });
             btnModern.addEventListener('touchend', (e) => { e.preventDefault(); e.stopPropagation(); selectModeAndStart('modern'); });
@@ -1237,7 +1428,7 @@
             window.addEventListener('keyup', handleIntroKey);
             
             scene = new THREE.Scene(); scene.background = new THREE.Color(planetParams.skyColor);
-            menuScene = new THREE.Scene(); clock = new THREE.Clock(); 
+            menuScene = new THREE.Scene(); clock = new THREE.Clock();
             camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 10000);
             menuCamera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100); menuCamera.position.z = 10;
             renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setSize(window.innerWidth, window.innerHeight); renderer.setPixelRatio(window.devicePixelRatio); document.body.appendChild(renderer.domElement);
@@ -1257,7 +1448,9 @@
             createStars();
             sun = new THREE.Mesh(new THREE.SphereGeometry(50, 64, 64), new THREE.MeshBasicMaterial({ color: 0xffdd88 })); scene.add(sun);
             pointLight = new THREE.PointLight(0xffffff, planetParams.lightIntensity, 0, 1.5); scene.add(pointLight);
-            menuScene.add(new THREE.AmbientLight(0xffffff, 1.0)); menuScene.add(new THREE.PointLight(0xffffff, 300, 100));
+            menuScene.add(new THREE.AmbientLight(0xffffff, 1.1)); menuScene.add(new THREE.PointLight(0xffffff, 300, 100));
+            const menuKeyLight = new THREE.DirectionalLight(0xfff4e0, 2.0); menuKeyLight.position.set(5, 8, 7); menuScene.add(menuKeyLight);
+            const menuRimLight = new THREE.DirectionalLight(0x66bbff, 0.9); menuRimLight.position.set(-6, 3, -5); menuScene.add(menuRimLight);
 
             orbitalPivot = new THREE.Object3D(); scene.add(orbitalPivot);
             orbitLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x00ffff, transparent: true, opacity: 0.5 })); orbitLine.rotation.x = Math.PI / 2; scene.add(orbitLine);
@@ -1268,10 +1461,8 @@
             planet2 = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 32), new THREE.MeshPhongMaterial({ color: planetParams.planet2Color, shininess: 10 })); orbitalPivot2.add(planet2);
             orbitLine2 = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xff8c00, transparent: true, opacity: 0.5 })); orbitLine2.rotation.x = Math.PI / 2; scene.add(orbitLine2);
             
-            createItemsMenuHTML(); updateOrbitLine(); updateOrbitLine2();
-            setupUI(); setupMouseControls(); setupTouchControls();
+            createItemsMenuHTML(); updateOrbitLine(); updateOrbitLine2(); setupUI(); setupMouseControls(); setupTouchControls();
             window.addEventListener('resize', onWindowResize, false); window.addEventListener('keyup', handleGlobalKeyUp);
-            
             const restartGameAction = () => { if (isGameOver) { endGame(); startGame(); } };
             gameOverScreen.addEventListener('click', restartGameAction); gameOverScreen.addEventListener('touchstart', restartGameAction);
             renderer.domElement.addEventListener('click', () => { if (isGameMode && !isMenuOpen && !isTowerMenuOpen && !isStockMarketOpen && !isColorPickerOpen) renderer.domElement.requestPointerLock(); });
@@ -1291,8 +1482,7 @@
         
         function setupTouchControls() {
             window.addEventListener('touchstart', (e) => {
-                if (!isGameMode) return;
-                const touches = e.touches;
+                if (!isGameMode) return; const touches = e.touches;
                 if (touches.length === 2) { e.preventDefault(); toggleItemsMenu(); }
                 else if (touches.length === 3) { e.preventDefault(); keys['e'] = true; setTimeout(() => { keys['e'] = false; handleGlobalKeyUp({ key: 'e' }); }, 100); }
                 else if (touches.length === 1 && !isMenuOpen && !isTowerMenuOpen && !isStockMarketOpen && !isColorPickerOpen && !isRemovalPromptActive) {
@@ -1303,8 +1493,7 @@
                 }
             }, { passive: false });
             window.addEventListener('touchmove', (e) => {
-                if (!joystickActive || e.touches.length !== 1) return;
-                e.preventDefault();
+                if (!joystickActive || e.touches.length !== 1) return; e.preventDefault();
                 const touch = e.touches[0]; let deltaX = touch.clientX - joystickStartPos.x, deltaY = touch.clientY - joystickStartPos.y;
                 const dist = Math.sqrt(deltaX * deltaX + deltaY * deltaY), angle = Math.atan2(deltaY, deltaX), clampedDist = Math.min(dist, joystickRadius / 2);
                 deltaX = Math.cos(angle) * clampedDist; deltaY = Math.sin(angle) * clampedDist;
@@ -1321,10 +1510,8 @@
                 if (isRemovalPromptActive) { if (key === 'y') removeItem(); else if (key === 'n') cancelRemoval(); return; }
                 if (isMenuOpen) {
                     let newIndex = selectedItemIndex;
-                    if (key === 'w' || key === 'arrowup') newIndex -= menuGridCols;
-                    if (key === 's' || key === 'arrowdown') newIndex += menuGridCols;
-                    if (key === 'a' || key === 'arrowleft') newIndex -= 1;
-                    if (key === 'd' || key === 'arrowright') newIndex += 1;
+                    if (key === 'w' || key === 'arrowup') newIndex -= menuGridCols; if (key === 's' || key === 'arrowdown') newIndex += menuGridCols;
+                    if (key === 'a' || key === 'arrowleft') newIndex -= 1; if (key === 'd' || key === 'arrowright') newIndex += 1;
                     if (newIndex !== selectedItemIndex) { selectedItemIndex = Math.max(0, Math.min(newIndex, buildableItems.length - 1)); updateMenuSelection(); }
                     if (key === 'e') placeSelectedItem(); if (key === 'q') toggleItemsMenu();
                 } else if (isTowerMenuOpen) { if (key === 'q') toggleTowerControls(); }
@@ -1352,8 +1539,7 @@
                 if (renderMode === 'modern' && ModernEngine.planetUniforms) ModernEngine.planetUniforms.uStarlight.value = planetParams.starlightIntensity;
             };
             const sliders = { enemySpawnInterval: { el: 'enemy-spawn-slider', val: 'enemy-spawn-value', fix: 0, customDisplay: v => `${v}s` }, robotEnergyConsumption: { el: 'energy-drain-slider', val: 'energy-drain-value', fix: 1 }, orbitalSpeed: { el: 'orbital-speed-slider', val: 'orbital-speed-value', fix: 2 }, sunSize: { el: 'sun-size-slider', val: 'sun-size-value', fix: 1 }, sunDistance: { el: 'sun-distance-slider', val: 'sun-distance-value', fix: 0, callback: updateOrbitLine }, ellipseRatio: { el: 'ellipse-ratio-slider', val: 'ellipse-ratio-value', fix: 2, callback: updateOrbitLine }, focusOffset: { el: 'focus-offset-slider', val: 'focus-offset-value', fix: 2, callback: updateOrbitLine }, lightIntensity: { el: 'light-slider', val: 'light-value', fix: 0, customDisplay: v => `${Math.round(v/1000)}k` }, starCount: {el: 'star-count-slider', val: 'star-count-value', fix: 0, callback: regenerateStars }, starlightIntensity: {el: 'starlight-intensity-slider', val: 'starlight-intensity-value', fix: 2, callback: starlightCallback}, planet2RotationSpeed: { el: 'planet2-rotation-speed-slider', val: 'planet2-rotation-speed-value', fix: 2 }, planet2Size: { el: 'planet2-size-slider', val: 'planet2-size-value', fix: 0 }, orbitalDistance2: { el: 'planet2-distance-slider', val: 'planet2-distance-value', fix: 0, callback: updateOrbitLine2 }, moonRotationSpeed: { el: 'moon-rotation-speed-slider', val: 'moon-rotation-speed-value', fix: 1 }, moonSize: { el: 'moon-size-slider', val: 'moon-size-value', fix: 0 }, moonDistance: { el: 'moon-distance-slider', val: 'moon-distance-value', fix: 0 }, moonReflection: { el: 'moon-reflection-slider', val: 'moon-reflection-value', fix: 2 }, rotationSpeed: { el: 'rotation-speed-slider', val: 'rotation-speed-value', fix: 2 }, radius: { el: 'radius-slider', val: 'radius-value', fix: 0 }, waterLevel: { el: 'water-level-slider', val: 'water-level-value', fix: 2 }, snowLevel: { el: 'snow-level-slider', val: 'snow-level-value', fix: 2 }, mountainHeight: { el: 'mountain-height-slider', val: 'mountain-height-value', fix: 1 }, terrainDetail: { el: 'terrain-detail-slider', val: 'terrain-detail-value', fix: 0 }, treeCount: { el: 'tree-count-slider', val: 'tree-count-value', fix: 0 }, rockCount: { el: 'rock-count-slider', val: 'rock-count-value', fix: 0 }, oreCount: { el: 'ore-count-slider', val: 'ore-count-value', fix: 0 } };
-            
-            for (const key in sliders) { const config = sliders[key]; const sliderEl = document.getElementById(config.el); const valueEl = document.getElementById(config.val); sliderEl.value = planetParams[key]; valueEl.textContent = config.customDisplay ? config.customDisplay(planetParams[key]) : Number(planetParams[key]).toFixed(config.fix); sliderEl.addEventListener('input', (event) => { const newValue = parseFloat(event.target.value); planetParams[key] = newValue; valueEl.textContent = config.customDisplay ? config.customDisplay(newValue) : newValue.toFixed(config.fix); if (config.callback) config.callback(); }); }
+            for (const key in sliders) { const config = sliders[key], sliderEl = document.getElementById(config.el), valueEl = document.getElementById(config.val); sliderEl.value = planetParams[key]; valueEl.textContent = config.customDisplay ? config.customDisplay(planetParams[key]) : Number(planetParams[key]).toFixed(config.fix); sliderEl.addEventListener('input', (event) => { const newValue = parseFloat(event.target.value); planetParams[key] = newValue; valueEl.textContent = config.customDisplay ? config.customDisplay(newValue) : newValue.toFixed(config.fix); if (config.callback) config.callback(); }); }
             const zoomSlider = document.getElementById('zoom-slider'), zoomValueEl = document.getElementById('zoom-value'); cameraZoomDistance = parseFloat(zoomSlider.value); zoomValueEl.textContent = cameraZoomDistance; zoomSlider.addEventListener('input', () => { cameraZoomDistance = parseFloat(zoomSlider.value); zoomValueEl.textContent = cameraZoomDistance; });
             const viewBtn = document.getElementById('view-toggle-btn'), orbitBtn = document.getElementById('orbit-toggle-btn'), moonBtn = document.getElementById('moon-toggle-btn'), p2Btn = document.getElementById('planet2-toggle-btn'), controlsToggleBtn = document.getElementById('controls-toggle-btn'), controlsContainer = document.getElementById('controls-container');
 
@@ -1362,14 +1548,8 @@
             moonBtn.addEventListener('click', () => { planetParams.moonVisible = !planetParams.moonVisible; moonBtn.textContent = planetParams.moonVisible ? "Hide Moon" : "Show Moon"; });
             p2Btn.addEventListener('click', () => { planetParams.planet2Visible = !planetParams.planet2Visible; p2Btn.textContent = planetParams.planet2Visible ? "Hide Planet 2" : "Show Planet 2"; });
 
-            const toggleControlsAction = () => {
-                areControlsVisible = !areControlsVisible;
-                controlsContainer.style.display = areControlsVisible ? 'grid' : 'none';
-                controlsToggleBtn.textContent = areControlsVisible ? 'Hide Controls' : 'Show Controls';
-            };
-            controlsToggleBtn.addEventListener('click', toggleControlsAction);
-            controlsToggleBtn.addEventListener('touchend', (e) => { e.preventDefault(); toggleControlsAction(); });
-
+            const toggleControlsAction = () => { areControlsVisible = !areControlsVisible; controlsContainer.style.display = areControlsVisible ? 'grid' : 'none'; controlsToggleBtn.textContent = areControlsVisible ? 'Hide Controls' : 'Show Controls'; };
+            controlsToggleBtn.addEventListener('click', toggleControlsAction); controlsToggleBtn.addEventListener('touchend', (e) => { e.preventDefault(); toggleControlsAction(); });
             document.getElementById('planet2-color-picker').addEventListener('input', (e) => { planetParams.planet2Color = e.target.value; planet2.material.color.set(e.target.value); });
 
             const colors = { skyColor: 'sky-color', sandColor: 'sand-color', grassColor: 'grass-color', snowColor: 'snow-color', waterColor: 'water-color', trunkColor: 'trunk-color', leavesColor: 'leaves-color', rockColor: 'rock-color', oreColor: 'ore-color' };
@@ -1378,83 +1558,45 @@
                 colorEl.addEventListener('input', (event) => {
                     const newColor = event.target.value; planetParams[key] = newColor;
                     if (key === 'skyColor') scene.background.set(newColor);
-                    else if (key === 'waterColor') {
-                        if (water) { if (water.material.color) water.material.color.set(newColor); if (water.material.uniforms && water.material.uniforms.uWaterColor) water.material.uniforms.uWaterColor.value.set(newColor); }
-                        if (renderMode === 'modern' && ModernEngine.planetUniforms) ModernEngine.planetUniforms.uWaterColor.value.set(newColor);
-                    } else if (key === 'snowColor') {
-                        if (planet && planet.material.uniforms && planet.material.uniforms.snowColor) planet.material.uniforms.snowColor.value.set(newColor);
-                        if (renderMode === 'modern' && ModernEngine.planetUniforms) ModernEngine.planetUniforms.uSnowColor.value.set(newColor);
-                        if (northIceCap) northIceCap.material.color.set(newColor); if (southIceCap) southIceCap.material.color.set(newColor);
-                    } else if (key === 'sandColor' || key === 'grassColor') {
-                        if (planet && planet.material.uniforms && planet.material.uniforms[key]) planet.material.uniforms[key].value.set(newColor);
-                        if (renderMode === 'modern' && ModernEngine.planetUniforms) { if (key === 'sandColor') ModernEngine.planetUniforms.uSandColor.value.set(newColor); if (key === 'grassColor') ModernEngine.planetUniforms.uGrassColor.value.set(newColor); }
-                    } else if (renderMode === 'modern') {
-                        if (key === 'trunkColor' && ModernEngine.treeTrunkMat) ModernEngine.treeTrunkMat.color.set(newColor);
-                        if (key === 'leavesColor' && ModernEngine.treeLeafMat) ModernEngine.treeLeafMat.color.set(newColor);
-                        if (key === 'rockColor' && ModernEngine.rockMat) ModernEngine.rockMat.color.set(newColor);
-                        if (key === 'oreColor' && ModernEngine.oreMat) { ModernEngine.oreMat.color.set(newColor); ModernEngine.oreMat.emissive.set(newColor); }
-                    } else {
-                        if (!planet) return;
-                        planet.children.forEach(child => {
-                            if (child.userData.type === 'tree') { if (key === 'trunkColor' && child.children[0]) child.children[0].material.color.set(newColor); if (key === 'leavesColor' && child.children[1]) child.children[1].material.color.set(newColor); }
-                            else if (child.userData.type === 'rock' && key === 'rockColor' && child.material) child.material.color.set(newColor);
-                            else if (child.userData.type === 'ore' && key === 'oreColor' && child.material) child.material.color.set(newColor);
-                        });
-                    }
+                    else if (key === 'waterColor') { if (water) { if (water.material.color) water.material.color.set(newColor); if (water.material.uniforms && water.material.uniforms.uWaterColor) water.material.uniforms.uWaterColor.value.set(newColor); } if (renderMode === 'modern' && ModernEngine.planetUniforms) ModernEngine.planetUniforms.uWaterColor.value.set(newColor); }
+                    else if (key === 'snowColor') { if (planet && planet.material.uniforms && planet.material.uniforms.snowColor) planet.material.uniforms.snowColor.value.set(newColor); if (renderMode === 'modern' && ModernEngine.planetUniforms) ModernEngine.planetUniforms.uSnowColor.value.set(newColor); if (northIceCap) northIceCap.material.color.set(newColor); if (southIceCap) southIceCap.material.color.set(newColor); }
+                    else if (key === 'sandColor' || key === 'grassColor') { if (planet && planet.material.uniforms && planet.material.uniforms[key]) planet.material.uniforms[key].value.set(newColor); if (renderMode === 'modern' && ModernEngine.planetUniforms) { if (key === 'sandColor') ModernEngine.planetUniforms.uSandColor.value.set(newColor); if (key === 'grassColor') ModernEngine.planetUniforms.uGrassColor.value.set(newColor); } }
+                    else if (renderMode === 'modern') { if (key === 'trunkColor' && ModernEngine.treeTrunkMat) ModernEngine.treeTrunkMat.color.set(newColor); if (key === 'leavesColor' && ModernEngine.treeLeafMat) ModernEngine.treeLeafMat.color.set(newColor); if (key === 'rockColor' && ModernEngine.rockMat) ModernEngine.rockMat.color.set(newColor); if (key === 'oreColor' && ModernEngine.oreMat) { ModernEngine.oreMat.color.set(newColor); ModernEngine.oreMat.emissive.set(newColor); } }
+                    else { if (!planet) return; planet.children.forEach(child => { if (child.userData.type === 'tree') { if (key === 'trunkColor' && child.children[0]) child.children[0].material.color.set(newColor); if (key === 'leavesColor' && child.children[1]) child.children[1].material.color.set(newColor); } else if (child.userData.type === 'rock' && key === 'rockColor' && child.material) child.material.color.set(newColor); else if (child.userData.type === 'ore' && key === 'oreColor' && child.material) child.material.color.set(newColor); }); }
                 });
             }
 
             document.getElementById('next-planet-btn').addEventListener('click', () => { if(isGameMode) toggleGameMode(); generateNewPlanet(); });
             const gameModeBtn = document.getElementById('game-mode-btn');
-            gameModeBtn.addEventListener('click', toggleGameMode);
-            gameModeBtn.addEventListener('touchend', (e) => { e.preventDefault(); toggleGameMode(); });
-
-            const robotLightSlider = document.getElementById('robot-light-slider'), robotLightValue = document.getElementById('robot-light-value');
-            robotLightSlider.addEventListener('input', (e) => { const newValue = parseFloat(e.target.value); if (robotHeadlight) robotHeadlight.power = newValue; robotLightValue.textContent = newValue; });
-
-            const towerLightSlider = document.getElementById('tower-light-slider'), towerLightValue = document.getElementById('tower-light-value');
-            towerLightSlider.addEventListener('input', (e) => {
-                const newValue = parseFloat(e.target.value);
-                if (activeTower) { const light = activeTower.children.find(c => c.isPointLight); if (light) light.power = newValue; }
-                towerLightValue.textContent = newValue;
-            });
+            gameModeBtn.addEventListener('click', toggleGameMode); gameModeBtn.addEventListener('touchend', (e) => { e.preventDefault(); toggleGameMode(); });
+            document.getElementById('robot-light-slider').addEventListener('input', (e) => { const v = parseFloat(e.target.value); if (robotHeadlight) robotHeadlight.power = v; document.getElementById('robot-light-value').textContent = v; });
+            document.getElementById('tower-light-slider').addEventListener('input', (e) => { const v = parseFloat(e.target.value); if (activeTower) { const l = activeTower.children.find(c => c.isPointLight); if (l) l.power = v; } document.getElementById('tower-light-value').textContent = v; });
             buildingColorPicker.addEventListener('input', updateActiveBuildingColor);
             
-            const gameViewBtn = document.getElementById('game-view-btn'), gameItemsBtn = document.getElementById('game-items-btn');
-            const gameViewAction = () => { robotCameraMode = robotCameraMode === 'satellite' ? 'commander' : 'satellite'; };
+            const gameViewBtn = document.getElementById('game-view-btn'), gameItemsBtn = document.getElementById('game-items-btn'), gameViewAction = () => { robotCameraMode = robotCameraMode === 'satellite' ? 'commander' : 'satellite'; };
             gameViewBtn.addEventListener('click', gameViewAction); gameViewBtn.addEventListener('touchend', (e) => { e.preventDefault(); gameViewAction(); });
             gameItemsBtn.addEventListener('click', toggleItemsMenu); gameItemsBtn.addEventListener('touchend', (e) => { e.preventDefault(); toggleItemsMenu(); });
-            
             const menuCloseBtn = document.getElementById('menu-close-btn'), menuPlaceBtn = document.getElementById('menu-place-btn');
             menuCloseBtn.addEventListener('click', toggleItemsMenu); menuCloseBtn.addEventListener('touchend', (e) => { e.preventDefault(); toggleItemsMenu(); });
             menuPlaceBtn.addEventListener('click', placeSelectedItem); menuPlaceBtn.addEventListener('touchend', (e) => { e.preventDefault(); placeSelectedItem(); });
         }
 
         function toggleGameMode() {
-            if (!planet) return;
-            isGameMode = !isGameMode; isGameOver = false;
+            if (!planet) return; isGameMode = !isGameMode; isGameOver = false;
             const gameBtn = document.getElementById('game-mode-btn'), gameViewBtn = document.getElementById('game-view-btn'), gameItemsBtn = document.getElementById('game-items-btn');
             const controls = document.getElementById('controls-container'), viewControls = document.getElementById('view-controls').querySelectorAll('.btn:not(#game-mode-btn):not(#game-view-btn):not(#game-items-btn)');
             const zoomContainer = document.getElementById('zoom-container'), infoDiv = document.getElementById('info');
-
             if (isGameMode) {
                 gameBtn.textContent = "Exit Game"; gameViewBtn.style.display = 'block'; gameItemsBtn.style.display = 'block';
                 controls.style.display = 'none'; gameControls.style.display = 'grid'; zoomContainer.style.display = 'none'; infoDiv.style.display = 'none';
                 compassContainer.style.display = 'block'; viewControls.forEach(btn => btn.style.display = 'none');
-                orbitLine.visible = false; orbitLine2.visible = false;
-                startGame();
+                orbitLine.visible = false; orbitLine2.visible = false; startGame();
             } else {
                 gameBtn.textContent = "Play"; gameViewBtn.style.display = 'none'; gameItemsBtn.style.display = 'none';
-                controls.style.display = areControlsVisible ? 'grid' : 'none';
-                gameControls.style.display = 'none'; zoomContainer.style.display = 'flex'; infoDiv.style.display = 'block';
-                compassContainer.style.display = 'none';
-                viewControls.forEach(btn => {
-                    if (btn.id === 'orbit-toggle-btn') btn.style.display = cameraMode === 'system' ? 'block' : 'none';
-                    else btn.style.display = 'block';
-                });
+                controls.style.display = areControlsVisible ? 'grid' : 'none'; gameControls.style.display = 'none'; zoomContainer.style.display = 'flex'; infoDiv.style.display = 'block';
+                compassContainer.style.display = 'none'; viewControls.forEach(btn => { if (btn.id === 'orbit-toggle-btn') btn.style.display = cameraMode === 'system' ? 'block' : 'none'; else btn.style.display = 'block'; });
                 gameHud.style.display = 'none'; gameOverScreen.style.display = 'none'; joystickContainer.style.display = 'none';
-                orbitLine.visible = true; orbitLine2.visible = true;
-                document.exitPointerLock(); endGame();
+                orbitLine.visible = true; orbitLine2.visible = true; document.exitPointerLock(); endGame();
             }
         }
 
@@ -1463,18 +1605,10 @@
             harvesters = []; troopers = []; trooperTowers = []; enemies = []; projectiles = []; particles = [];
             residentHouses = []; tradeCenters = []; residentSkyscrapers = []; watchTowers = [];
             enemySpawnTimer = planetParams.enemySpawnInterval - 10; isGameOver = false; cancelRemoval();
-            gameYear = 1; lastYearAngle = orbitalAngle;
-            gameOverScreen.style.display = 'none'; gameHud.style.display = 'block'; updateHud();
-
+            gameYear = 1; lastYearAngle = orbitalAngle; gameOverScreen.style.display = 'none'; gameHud.style.display = 'block'; updateHud();
             const spawnPoint = findRobotSpawnPoint();
-            if (spawnPoint) {
-                robot = createRobot(); robot.position.copy(spawnPoint.position);
-                robot.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), spawnPoint.normal);
-                planet.add(robot);
-            } else {
-                alert("Could not find a valid spawn point for the robot. Try generating a new planet.");
-                toggleGameMode();
-            }
+            if (spawnPoint) { robot = createRobot(); robot.position.copy(spawnPoint.position); robot.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), spawnPoint.normal); planet.add(robot); }
+            else { alert("Could not find a valid spawn point for the robot. Try generating a new planet."); toggleGameMode(); }
         }
 
         function endGame() {
@@ -1482,48 +1616,26 @@
             [...harvesters, ...troopers, ...trooperTowers, ...enemies, ...projectiles, ...particles, ...residentHouses, ...tradeCenters, ...residentSkyscrapers, ...watchTowers].forEach(obj => { if(obj.parent) obj.parent.remove(obj); });
             harvesters = []; troopers = []; trooperTowers = []; enemies = []; projectiles = []; particles = [];
             residentHouses = []; tradeCenters = []; residentSkyscrapers = []; watchTowers = [];
-            if(isMenuOpen) toggleItemsMenu(); if(isTowerMenuOpen) toggleTowerControls();
-            if(isStockMarketOpen) toggleStockMarket(); if(isColorPickerOpen) toggleColorPicker();
-            if(isRemovalPromptActive) cancelRemoval();
+            if(isMenuOpen) toggleItemsMenu(); if(isTowerMenuOpen) toggleTowerControls(); if(isStockMarketOpen) toggleStockMarket(); if(isColorPickerOpen) toggleColorPicker(); if(isRemovalPromptActive) cancelRemoval();
         }
 
         function findRobotSpawnPoint() {
             const heightAttribute = planet.geometry.attributes.height, positionAttribute = planet.geometry.attributes.position, normalAttribute = planet.geometry.attributes.normal;
-            const vertexCount = positionAttribute.count, waterSphereHeightOffset = 0.1;
-
-            // Gather obstacles once for fast lookup
-            const obstacles = [];
-            for (const child of planet.children) {
-                if (child.userData.type === 'tree' || child.userData.type === 'rock') obstacles.push(child);
-            }
-
-            // Pass 1: clean dry land away from trees/rocks; Pass 2: tighter clearance; Pass 3: any dry land & clear immediate prop
-            const passes = [
-                { attempts: 1200, clearance: 3.8, requireBackZ: true, clearProps: false },
-                { attempts: 800, clearance: 1.8, requireBackZ: false, clearProps: false },
-                { attempts: 600, clearance: 0.0, requireBackZ: false, clearProps: true }
-            ];
-
-            for (const pass of passes) {
+            const vertexCount = positionAttribute.count, waterSphereHeightOffset = 0.1, obstacles = [];
+            for (const child of planet.children) if (child.userData.type === 'tree' || child.userData.type === 'rock') obstacles.push(child);
+            for (const pass of [{ attempts: 1200, clearance: 3.8, requireBackZ: true, clearProps: false }, { attempts: 800, clearance: 1.8, requireBackZ: false, clearProps: false }, { attempts: 600, clearance: 0.0, requireBackZ: false, clearProps: true }]) {
                 for (let i = 0; i < pass.attempts; i++) {
-                    const randomIndex = Math.floor(Math.random() * vertexCount);
-                    const heightDisplacement = heightAttribute.getX(randomIndex), finalVertexHeight = planetParams.mountainHeight * heightDisplacement;
+                    const randomIndex = Math.floor(Math.random() * vertexCount), heightDisplacement = heightAttribute.getX(randomIndex), finalVertexHeight = planetParams.mountainHeight * heightDisplacement;
                     if (finalVertexHeight > waterSphereHeightOffset + 0.15 && heightDisplacement < planetParams.snowLevel - 0.15) {
                         const pos = new THREE.Vector3().fromBufferAttribute(positionAttribute, randomIndex);
                         if (pass.requireBackZ && pos.z > 0) continue;
                         const norm = new THREE.Vector3().fromBufferAttribute(normalAttribute, randomIndex);
                         if (pass.clearance > 0) {
                             let isClear = true;
-                            for (let j = 0; j < obstacles.length; j++) {
-                                if (pos.distanceTo(obstacles[j].position) < pass.clearance) { isClear = false; break; }
-                            }
+                            for (let j = 0; j < obstacles.length; j++) if (pos.distanceTo(obstacles[j].position) < pass.clearance) { isClear = false; break; }
                             if (!isClear) continue;
                         }
-                        if (pass.clearProps) {
-                            for (let j = obstacles.length - 1; j >= 0; j--) {
-                                if (pos.distanceTo(obstacles[j].position) < 2.8) planet.remove(obstacles[j]);
-                            }
-                        }
+                        if (pass.clearProps) for (let j = obstacles.length - 1; j >= 0; j--) if (pos.distanceTo(obstacles[j].position) < 2.8) planet.remove(obstacles[j]);
                         return { position: pos, normal: norm.normalize() };
                     }
                 }
@@ -1537,30 +1649,28 @@
             robotGroup.userData.preTowerPosition = new THREE.Vector3(); robotGroup.userData.preTowerQuaternion = new THREE.Quaternion();
             robotGroup.userData.towerViewYaw = 0; robotGroup.userData.towerViewPitch = 0;
 
-            const bodyMat = renderMode === 'modern' ? ModernEngine.createClearcoatFlakeMaterial(0xd0d8e2, { metalness: 0.78, roughness: 0.22 }) : new THREE.MeshPhongMaterial({ color: 0xbbbbbb });
-            const trackMat = renderMode === 'modern' ? new THREE.MeshStandardMaterial({ color: 0x22252a, roughness: 0.85, metalness: 0.25, normalMap: ModernEngine.textures.metal.normal }) : new THREE.MeshPhongMaterial({ color: 0x333333 });
+            const isMod = renderMode === 'modern' && ModernEngine.initialized;
+            const bodyMat = isMod ? ModernEngine.createClearcoatFlakeMaterial(0xd0d8e2, { metalness: 0.78, roughness: 0.22 }) : new THREE.MeshPhongMaterial({ color: 0xbbbbbb });
+            if (isMod) { bodyMat.normalMap = ModernEngine.textures.armor.normal; bodyMat.roughnessMap = ModernEngine.textures.armor.roughness; }
+            const trackMat = isMod ? ModernEngine.pbrMat('tire', 0x22252a, { roughness: 0.88, metalness: 0.2 }) : new THREE.MeshPhongMaterial({ color: 0x333333 });
 
             const body = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 3), bodyMat); body.position.y = 1; robotGroup.add(body);
             const trackL = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.8, 3.5), trackMat); trackL.position.set(-1, 0.4, 0); robotGroup.add(trackL);
             const trackR = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.8, 3.5), trackMat); trackR.position.set(1, 0.4, 0); robotGroup.add(trackR);
 
-            if (renderMode === 'modern') {
-                const visor = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.45, 0.8), new THREE.MeshPhysicalMaterial({ color: 0x052233, metalness: 0.9, roughness: 0.08, clearcoat: 1.0 }));
-                visor.position.set(0, 1.65, -0.5); robotGroup.add(visor);
+            if (isMod) {
+                const visor = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.45, 0.8), new THREE.MeshPhysicalMaterial({ color: 0x052233, metalness: 0.9, roughness: 0.08, clearcoat: 1.0 })); visor.position.set(0, 1.65, -0.5);
                 const lensMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.0, 3.0, 2.4) });
                 const lensL = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 12), lensMat); lensL.position.set(-0.6, 1.1, -1.52);
                 const lensR = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 12), lensMat); lensR.position.set(0.6, 1.1, -1.52);
-                robotGroup.add(lensL, lensR);
+                const solarPack = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 1.1), ModernEngine.pbrMat('solar', 0x2255aa, { metalness: 0.8, roughness: 0.15 })); solarPack.position.set(0, 1.56, 0.65);
+                robotGroup.add(visor, lensL, lensR, solarPack);
                 robotGroup.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
             }
 
-            const headlightPower = parseFloat(document.getElementById('robot-light-slider').value);
-            robotHeadlight = new THREE.SpotLight(0xffffff, headlightPower, 100, Math.PI / 8, 0.5, 2);
-            robotHeadlight.position.set(0, 1, -1.5); robotHeadlight.target.position.set(0, 1, -10);
-            // Keep headlight castShadow false so adding robot never stalls Modern mode recompiling 4,500+ scene shaders
-            robotHeadlight.castShadow = false;
-            robotGroup.add(robotHeadlight); robotGroup.add(robotHeadlight.target);
-            robotGroup.scale.set(0.3, 0.3, 0.3);
+            robotHeadlight = new THREE.SpotLight(0xffffff, parseFloat(document.getElementById('robot-light-slider').value), 100, Math.PI / 8, 0.5, 2);
+            robotHeadlight.position.set(0, 1, -1.5); robotHeadlight.target.position.set(0, 1, -10); robotHeadlight.castShadow = false;
+            robotGroup.add(robotHeadlight); robotGroup.add(robotHeadlight.target); robotGroup.scale.set(0.3, 0.3, 0.3);
             return robotGroup;
         }
         
@@ -1569,10 +1679,8 @@
             if (robot.userData.isAtTowerTop) {
                 const turnSpeed = 1.0;
                 if (keys['a'] || keys['d'] || keys['w'] || keys['s']) {
-                     if (keys['a']) robot.userData.towerViewYaw += turnSpeed * deltaTime;
-                     if (keys['d']) robot.userData.towerViewYaw -= turnSpeed * deltaTime;
-                     if (keys['w']) robot.userData.towerViewPitch += turnSpeed * deltaTime;
-                     if (keys['s']) robot.userData.towerViewPitch -= turnSpeed * deltaTime;
+                     if (keys['a']) robot.userData.towerViewYaw += turnSpeed * deltaTime; if (keys['d']) robot.userData.towerViewYaw -= turnSpeed * deltaTime;
+                     if (keys['w']) robot.userData.towerViewPitch += turnSpeed * deltaTime; if (keys['s']) robot.userData.towerViewPitch -= turnSpeed * deltaTime;
                      robot.userData.towerViewPitch = THREE.MathUtils.clamp(robot.userData.towerViewPitch, -Math.PI / 2.1, Math.PI / 2.1);
                 }
                 return;
@@ -1592,10 +1700,7 @@
                 robotEnergy = Math.max(0, robotEnergy - planetParams.robotEnergyConsumption * deltaTime);
                 if (renderMode === 'modern' && Math.random() < 0.25) ModernEngine.emitSmoke(robot.position.clone().add(robot.position.clone().normalize().multiplyScalar(0.5)), 0x99aabb, 0.55, 0.9, false, 2.0);
             }
-            if (moveDistance !== 0) {
-                const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(robot.quaternion);
-                robot.position.add(forward.multiplyScalar(moveDistance));
-            }
+            if (moveDistance !== 0) robot.position.add(new THREE.Vector3(0, 0, -1).applyQuaternion(robot.quaternion).multiplyScalar(moveDistance));
 
             snapObjectToSurface(robot);
             const finalRobotWorldPos = new THREE.Vector3().setFromMatrixPosition(robot.matrixWorld), robotRadius = 1.5;
@@ -1603,57 +1708,31 @@
                 const type = child.userData.type;
                 if (['tree','rock','wall','harvester','trooper','enemy','pyramid','tower','trooper_tower','resident_house','trade_center','resident_skyscraper','watch_tower'].includes(type)) {
                     if (child === robot) continue;
-                    const childWorldPos = new THREE.Vector3().setFromMatrixPosition(child.matrixWorld);
-                    if (finalRobotWorldPos.distanceTo(childWorldPos) < (type === 'watch_tower' ? 4.0 : robotRadius)) {
-                        robot.position.copy(lastPosition); robot.quaternion.copy(lastQuaternion); break;
-                    }
+                    if (finalRobotWorldPos.distanceTo(new THREE.Vector3().setFromMatrixPosition(child.matrixWorld)) < (type === 'watch_tower' ? 4.0 : robotRadius)) { robot.position.copy(lastPosition); robot.quaternion.copy(lastQuaternion); break; }
                 }
             }
             robot.updateWorldMatrix(true, false);
             for (let i = planet.children.length - 1; i >= 0; i--) {
                 const child = planet.children[i];
-                if (child.userData.type === 'ore' && finalRobotWorldPos.distanceTo(new THREE.Vector3().setFromMatrixPosition(child.matrixWorld)) < 1.5) {
-                    planet.remove(child); oreCollected++; updateHud();
-                }
+                if (child.userData.type === 'ore' && finalRobotWorldPos.distanceTo(new THREE.Vector3().setFromMatrixPosition(child.matrixWorld)) < 1.5) { planet.remove(child); oreCollected++; updateHud(); }
             }
-
             let isRecharging = false;
-            for (const child of planet.children) {
-                if (child.userData.type === 'pyramid' && finalRobotWorldPos.distanceTo(new THREE.Vector3().setFromMatrixPosition(child.matrixWorld)) < 15) {
-                    robotEnergy = Math.min(100, robotEnergy + 10 * deltaTime); isRecharging = true; break;
-                }
-            }
+            for (const child of planet.children) if (child.userData.type === 'pyramid' && finalRobotWorldPos.distanceTo(new THREE.Vector3().setFromMatrixPosition(child.matrixWorld)) < 15) { robotEnergy = Math.min(100, robotEnergy + 10 * deltaTime); isRecharging = true; break; }
             if (moved || isRecharging) updateHud();
             if (robotEnergy <= 0 && !isGameOver) {
-                if (isMenuOpen) toggleItemsMenu(); if (isTowerMenuOpen) toggleTowerControls();
-                if (isStockMarketOpen) toggleStockMarket(); if (isColorPickerOpen) toggleColorPicker();
-                if (isRemovalPromptActive) cancelRemoval();
+                if (isMenuOpen) toggleItemsMenu(); if (isTowerMenuOpen) toggleTowerControls(); if (isStockMarketOpen) toggleStockMarket(); if (isColorPickerOpen) toggleColorPicker(); if (isRemovalPromptActive) cancelRemoval();
                 isGameOver = true; gameOverScreen.style.display = 'flex'; gameHud.style.display = 'none';
             }
         }
 
-        function updateHud() {
-            hudEnergy.textContent = `Energy: ${Math.max(0, Math.round(robotEnergy))}%`;
-            hudOre.textContent = `Ore Collected: ${Math.round(oreCollected)}`;
-            hudYear.textContent = `Year: ${gameYear}`;
-            hudStocks.textContent = `Stocks: ${playerStocks}`;
-        }
-
+        function updateHud() { hudEnergy.textContent = `Energy: ${Math.max(0, Math.round(robotEnergy))}%`; hudOre.textContent = `Ore Collected: ${Math.round(oreCollected)}`; hudYear.textContent = `Year: ${gameYear}`; hudStocks.textContent = `Stocks: ${playerStocks}`; }
         function setupMouseControls() { renderer.domElement.addEventListener('mousedown',(t)=>{if(isGameMode || cameraMode !== 'planet') return; isDragging=!0,document.body.classList.add("dragging"),previousMousePosition.x=t.clientX,previousMousePosition.y=t.clientY}),renderer.domElement.addEventListener('mousemove',t=>{if(!isDragging || isGameMode || cameraMode !== 'planet')return; const e=t.clientX-previousMousePosition.x,o=t.clientY-previousMousePosition.y,a=(new THREE.Vector3(0,1,0)).applyQuaternion(camera.quaternion),n=(new THREE.Vector3(1,0,0)).applyQuaternion(camera.quaternion),r=new THREE.Vector3;r.add(a.multiplyScalar(e*mouseSensitivity)),r.add(n.multiplyScalar(o*mouseSensitivity)),planetAngularVelocity.add(r),previousMousePosition.x=t.clientX,previousMousePosition.y=t.clientY}),renderer.domElement.addEventListener('mouseup',()=>{isDragging=!1,document.body.classList.remove("dragging")}),renderer.domElement.addEventListener('mouseleave',()=>{isDragging=!1,document.body.classList.remove("dragging")}); }
-        
         function regenerateStars() { if (stars) { scene.remove(stars); stars.geometry.dispose(); stars.material.dispose(); } createStars(); }
-
         function createStars() {
             const starVertices = [], starRadius = 6000;
-            for (let i = 0; i < planetParams.starCount; i++) {
-                const vec = new THREE.Vector3();
-                vec.setFromSphericalCoords(starRadius * (0.8 + Math.random() * 0.4), Math.acos(2 * Math.random() - 1), 2 * Math.PI * Math.random());
-                starVertices.push(vec.x, vec.y, vec.z);
-            }
-            const starGeometry = new THREE.BufferGeometry();
-            starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starVertices, 3));
-            stars = new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: 0xffffff, size: 1.5, sizeAttenuation: false }));
-            scene.add(stars);
+            for (let i = 0; i < planetParams.starCount; i++) { const vec = new THREE.Vector3(); vec.setFromSphericalCoords(starRadius * (0.8 + Math.random() * 0.4), Math.acos(2 * Math.random() - 1), 2 * Math.PI * Math.random()); starVertices.push(vec.x, vec.y, vec.z); }
+            const starGeometry = new THREE.BufferGeometry(); starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starVertices, 3));
+            stars = new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: 0xffffff, size: 1.5, sizeAttenuation: false })); scene.add(stars);
         }
 
         function createTree() {
@@ -1662,8 +1741,7 @@
                 const variant = ModernEngine.treeVariants[Math.random() < 0.55 ? 0 : 1];
                 const trunkMesh = new THREE.Mesh(variant.trunkGeo, ModernEngine.treeTrunkMat); trunkMesh.userData.colorRole = 'trunk'; trunkMesh.castShadow = true; trunkMesh.receiveShadow = true;
                 const leafMesh = new THREE.Mesh(variant.leafGeo, ModernEngine.treeLeafMat); leafMesh.userData.colorRole = 'leaves'; leafMesh.castShadow = true; leafMesh.receiveShadow = true;
-                t.add(trunkMesh, leafMesh);
-                const s = 0.28 + Math.random() * 0.16; t.scale.set(s, s * (0.9 + Math.random() * 0.25), s);
+                t.add(trunkMesh, leafMesh); const s = 0.28 + Math.random() * 0.16; t.scale.set(s, s * (0.9 + Math.random() * 0.25), s);
                 ModernEngine.staticScatter.push(t); return t;
             } else {
                 const e = 3, o = 4, a = new THREE.MeshLambertMaterial({color: planetParams.trunkColor}), n = new THREE.MeshLambertMaterial({color: planetParams.leavesColor});
@@ -1672,21 +1750,17 @@
                 t.scale.set(.3,.3,.3); return t;
             }
         }
-
         function createRock() {
             if (renderMode === 'modern' && ModernEngine.rockVariants.length > 0) {
-                const geo = ModernEngine.rockVariants[Math.floor(Math.random() * ModernEngine.rockVariants.length)];
-                const rock = new THREE.Mesh(geo, ModernEngine.rockMat); rock.userData.type = "rock";
-                rock.scale.set(0.45 + Math.random() * 0.65, 0.40 + Math.random() * 0.45, 0.45 + Math.random() * 0.65);
+                const rock = new THREE.Mesh(ModernEngine.rockVariants[Math.floor(Math.random() * ModernEngine.rockVariants.length)], ModernEngine.rockMat);
+                rock.userData.type = "rock"; rock.scale.set(0.45 + Math.random() * 0.65, 0.40 + Math.random() * 0.45, 0.45 + Math.random() * 0.65);
                 rock.castShadow = true; rock.receiveShadow = true; ModernEngine.staticScatter.push(rock); return rock;
             } else {
                 const t = new THREE.IcosahedronGeometry(Math.random()*.4+.2, 1), e = t.attributes.position;
                 for(let o=0;o<e.count;o++){ const a = new THREE.Vector3().fromBufferAttribute(e,o); a.multiplyScalar(1+(.5-Math.random())*.4); e.setXYZ(o,a.x,a.y,a.z); }
-                t.computeVertexNormals();
-                const a = new THREE.Mesh(t, new THREE.MeshLambertMaterial({color:planetParams.rockColor})); a.userData.type = "rock"; return a;
+                t.computeVertexNormals(); const a = new THREE.Mesh(t, new THREE.MeshLambertMaterial({color:planetParams.rockColor})); a.userData.type = "rock"; return a;
             }
         }
-
         function createOre() {
             const t = new THREE.DodecahedronGeometry(Math.random()*.2+.1, 0);
             const e = renderMode === 'modern' ? ModernEngine.oreMat : new THREE.MeshStandardMaterial({color:planetParams.oreColor,metalness:.8,roughness:.3});
@@ -1710,13 +1784,11 @@
         }
 
         function createPlanet() {
-            const segs = renderMode === 'modern' ? 160 : 256, geometry = new THREE.SphereGeometry(planetParams.radius, segs, segs);
-            const position = geometry.attributes.position, heights = [], tempVec = new THREE.Vector3();
+            const segs = renderMode === 'modern' ? 160 : 256, geometry = new THREE.SphereGeometry(planetParams.radius, segs, segs), position = geometry.attributes.position, heights = [], tempVec = new THREE.Vector3();
             for (let i = 0; i < position.count; i++) { tempVec.fromBufferAttribute(position, i); let displacement = 0, frequency = 1.0 / planetParams.terrainDetail, amplitude = 1.0; for (let j = 0; j < 4; j++) { displacement += simplex.noise(tempVec.x*frequency, tempVec.y*frequency, tempVec.z*frequency) * amplitude; frequency *= 2.0; amplitude *= 0.5; } const finalHeight = planetParams.mountainHeight * displacement; heights.push(finalHeight); tempVec.setLength(planetParams.radius + finalHeight); position.setXYZ(i, tempVec.x, tempVec.y, tempVec.z); }
             geometry.setAttribute('height', new THREE.Float32BufferAttribute(heights, 1)); geometry.computeVertexNormals();
-            
             let material;
-            if (renderMode === 'modern') { material = ModernEngine.createModernPlanetMaterial(); }
+            if (renderMode === 'modern') material = ModernEngine.createModernPlanetMaterial();
             else {
                 const towerLightPositions = [], towerLightPowers = []; for (let i = 0; i < 10; i++) { towerLightPositions.push(new THREE.Vector3()); towerLightPowers.push(0.0); }
                 material = new THREE.ShaderMaterial({ 
@@ -1725,9 +1797,7 @@
                     fragmentShader: `#define MAX_TOWER_LIGHTS 10\nuniform vec3 sandColor, grassColor, snowColor, lightPosition, moonLightPosition, towerLightColor; uniform float waterLevel, snowLevel, moonReflection, starlightIntensity, towerLightsPower[MAX_TOWER_LIGHTS]; uniform vec3 towerLightsPos[MAX_TOWER_LIGHTS]; uniform int towerLightCount; varying float vHeight; varying vec3 vNormal, vWorldPosition; void main() { vec3 surfaceColor = mix(sandColor, grassColor, smoothstep(waterLevel - 0.5, waterLevel + 0.5, vHeight)); surfaceColor = mix(surfaceColor, snowColor, smoothstep(snowLevel - 0.5, snowLevel + 0.5, vHeight)); vec3 totalLight = vec3(starlightIntensity) + vec3(1.0) * max(0.0, dot(vNormal, normalize(lightPosition - vWorldPosition))) + vec3(0.5, 0.5, 0.9) * max(0.0, dot(vNormal, normalize(moonLightPosition - vWorldPosition))) * moonReflection; for (int i = 0; i < MAX_TOWER_LIGHTS; i++) { if (i >= towerLightCount) break; vec3 lv = towerLightsPos[i] - vWorldPosition; float d = length(lv); totalLight += towerLightColor * max(0.0, dot(vNormal, normalize(lv))) * (1.0 / (d * d + 1.0)) * (towerLightsPower[i] / 1000.0); } gl_FragColor = vec4(surfaceColor * totalLight, 1.0); }` 
                 });
             }
-
-            planet = new THREE.Mesh(geometry, material);
-            if (renderMode === 'modern') { planet.castShadow = true; planet.receiveShadow = true; }
+            planet = new THREE.Mesh(geometry, material); if (renderMode === 'modern') { planet.castShadow = true; planet.receiveShadow = true; }
             const heightAttribute = geometry.attributes.height, positionAttribute = geometry.attributes.position, normalAttribute = geometry.attributes.normal, vertexCount = heightAttribute.count, waterSphereHeightOffset = 0.1;
             const placeObject = (createFn, count, placementRule, randomYaw = false) => {
                 let placedCount = 0, attempts = 0;
@@ -1748,22 +1818,17 @@
             const waterRadius = planetParams.radius + 0.1, waterGeometry = new THREE.SphereGeometry(waterRadius, renderMode === 'modern' ? 112 : 128, renderMode === 'modern' ? 112 : 128);
             const waterMaterial = renderMode === 'modern' ? ModernEngine.createModernWaterMaterial() : new THREE.MeshPhongMaterial({ color: new THREE.Color(planetParams.waterColor), shininess: 80, transparent: true, opacity: 0.8 });
             water = new THREE.Mesh(waterGeometry, waterMaterial);
-
-            const iceCapRadius = planetParams.radius + 0.15;
-            const iceCapMaterial = renderMode === 'modern' ? new THREE.MeshStandardMaterial({ color: new THREE.Color(planetParams.snowColor), map: ModernEngine.textures.snow.albedo, normalMap: ModernEngine.textures.snow.normal, roughnessMap: ModernEngine.textures.snow.roughness, roughness: 0.35, metalness: 0.05 }) : new THREE.MeshPhongMaterial({ color: new THREE.Color(planetParams.snowColor), shininess: 20 });
-            const capAngle = Math.PI / 9;
+            const iceCapRadius = planetParams.radius + 0.15, iceCapMaterial = renderMode === 'modern' ? ModernEngine.pbrMat('snow', new THREE.Color(planetParams.snowColor), { roughness: 0.35, metalness: 0.05 }) : new THREE.MeshPhongMaterial({ color: new THREE.Color(planetParams.snowColor), shininess: 20 }), capAngle = Math.PI / 9;
             northIceCap = new THREE.Mesh(new THREE.SphereGeometry(iceCapRadius, 64, 32, 0, Math.PI * 2, 0, capAngle), iceCapMaterial);
             southIceCap = new THREE.Mesh(new THREE.SphereGeometry(iceCapRadius, 64, 32, 0, Math.PI * 2, Math.PI - capAngle, capAngle), iceCapMaterial);
             if (renderMode === 'modern') { northIceCap.receiveShadow = true; southIceCap.receiveShadow = true; }
-            
             orbitalPivot.add(planet, water, northIceCap, southIceCap);
             if (renderMode === 'modern') { atmosphereShell = ModernEngine.createModernAtmosphere(); orbitalPivot.add(atmosphereShell); }
             planet.add(moonPivot);
         }
 
         function updateOrbitDistanceRange() {
-            const points = orbitLine.geometry.attributes.position.array;
-            if (!points || points.length === 0) { minOrbitDist = maxOrbitDist = planetParams.sunDistance; return; }
+            const points = orbitLine.geometry.attributes.position.array; if (!points || points.length === 0) { minOrbitDist = maxOrbitDist = planetParams.sunDistance; return; }
             let minSq = Infinity, maxSq = -Infinity;
             for (let i = 0; i < points.length; i += 3) { const distSq = points[i] * points[i] + points[i+1] * points[i+1]; if (distSq < minSq) minSq = distSq; if (distSq > maxSq) maxSq = distSq; }
             minOrbitDist = Math.sqrt(minSq); maxOrbitDist = Math.sqrt(maxSq);
@@ -1786,8 +1851,7 @@
         }
         
         function updateGameCamera() {
-            if (!robot) return;
-            planet.updateWorldMatrix(true, false); robot.updateWorldMatrix(true, false);
+            if (!robot) return; planet.updateWorldMatrix(true, false); robot.updateWorldMatrix(true, false);
             if (robot.userData.isAtTowerTop) {
                 const robotWorldPos = new THREE.Vector3().setFromMatrixPosition(robot.matrixWorld), planetCenterWorld = new THREE.Vector3().setFromMatrixPosition(planet.matrixWorld), worldUp = robotWorldPos.clone().sub(planetCenterWorld).normalize();
                 camera.position.copy(robotWorldPos.clone().add(worldUp.clone().multiplyScalar(1.2)));
@@ -1804,44 +1868,29 @@
         function updateCamera() {
             if (isGameMode) { updateGameCamera(); camera.updateProjectionMatrix(); return; }
             const originalFov = 75;
-            if (cameraMode === 'planet' && planet) {
-                camera.fov = originalFov; const planetWorldPos = new THREE.Vector3(); orbitalPivot.getWorldPosition(planetWorldPos);
-                camera.position.set(planetWorldPos.x, planetWorldPos.y, planetWorldPos.z - cameraZoomDistance); camera.lookAt(planetWorldPos);
-            } else if (cameraMode === 'system') {
-                camera.fov = originalFov; const distance = 400 + cameraZoomDistance * 4;
-                camera.position.set(0, Math.sin(systemCameraAngleY) * distance, Math.cos(systemCameraAngleY) * distance); camera.lookAt(scene.position);
-            } else if (cameraMode === 'surface' && planet) {
+            if (cameraMode === 'planet' && planet) { camera.fov = originalFov; const planetWorldPos = new THREE.Vector3(); orbitalPivot.getWorldPosition(planetWorldPos); camera.position.set(planetWorldPos.x, planetWorldPos.y, planetWorldPos.z - cameraZoomDistance); camera.lookAt(planetWorldPos); }
+            else if (cameraMode === 'system') { camera.fov = originalFov; const distance = 400 + cameraZoomDistance * 4; camera.position.set(0, Math.sin(systemCameraAngleY) * distance, Math.cos(systemCameraAngleY) * distance); camera.lookAt(scene.position); }
+            else if (cameraMode === 'surface' && planet) {
                 camera.fov = originalFov - ((cameraZoomDistance - 30) / (1500 - 30) * 60); planet.updateWorldMatrix(true, false);
                 camera.position.copy(new THREE.Vector3(planetParams.radius + 5, 0, 0)).applyMatrix4(planet.matrixWorld);
                 const planetCenterWorld = new THREE.Vector3(); planet.getWorldPosition(planetCenterWorld);
-                camera.up.copy(camera.position.clone().sub(planetCenterWorld).normalize());
-                camera.lookAt(new THREE.Vector3(planetParams.radius, 0, -100).applyMatrix4(planet.matrixWorld));
+                camera.up.copy(camera.position.clone().sub(planetCenterWorld).normalize()); camera.lookAt(new THREE.Vector3(planetParams.radius, 0, -100).applyMatrix4(planet.matrixWorld));
             }
             camera.updateProjectionMatrix();
         }
 
-        function onWindowResize() {
-            camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
-            menuCamera.aspect = window.innerWidth / window.innerHeight; menuCamera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
-            if (renderMode === 'modern') ModernEngine.resize();
-        }
-
-        function updateCompass() {
-            if (!robot) return;
-            const up = robot.position.clone().normalize(), projectedNorth = new THREE.Vector3(0, 0, 1).projectOnPlane(up).normalize(), forward = new THREE.Vector3(0, 0, -1).applyQuaternion(robot.quaternion);
-            let angle = projectedNorth.angleTo(forward);
-            if (up.dot(new THREE.Vector3().crossVectors(projectedNorth, forward)) < 0) angle = -angle;
-            compassArrow.style.transform = `rotate(${angle}rad)`;
-        }
+        function onWindowResize() { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); menuCamera.aspect = window.innerWidth / window.innerHeight; menuCamera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); if (renderMode === 'modern') ModernEngine.resize(); }
+        function updateCompass() { if (!robot) return; const up = robot.position.clone().normalize(), projectedNorth = new THREE.Vector3(0, 0, 1).projectOnPlane(up).normalize(), forward = new THREE.Vector3(0, 0, -1).applyQuaternion(robot.quaternion); let angle = projectedNorth.angleTo(forward); if (up.dot(new THREE.Vector3().crossVectors(projectedNorth, forward)) < 0) angle = -angle; compassArrow.style.transform = `rotate(${angle}rad)`; }
 
         function animate() {
             requestAnimationFrame(animate);
             const deltaTime = Math.min(clock.getDelta(), 0.1);
-            orbitalAngle += planetParams.orbitalSpeed * deltaTime; orbitalAngle2 += planetParams.orbitalSpeed2 * deltaTime;
+            orbitalAngle += planetParams.orbitalSpeed * deltaTime;
+            orbitalAngle2 += planetParams.orbitalSpeed2 * deltaTime;
             
             const a1 = planetParams.sunDistance, b1 = a1 * planetParams.ellipseRatio, c1 = Math.sqrt(Math.max(0, a1*a1 - b1*b1));
-            orbitalPivot.position.x = Math.cos(orbitalAngle) * a1 - (c1 * planetParams.focusOffset); orbitalPivot.position.z = Math.sin(orbitalAngle) * b1;
+            orbitalPivot.position.x = Math.cos(orbitalAngle) * a1 - (c1 * planetParams.focusOffset);
+            orbitalPivot.position.z = Math.sin(orbitalAngle) * b1;
 
             if (planet) {
                 const distanceToSun = orbitalPivot.position.length(), baseSnowLevel = planetParams.snowLevel, snowVariation = 0.5;
@@ -1878,12 +1927,15 @@
                     gameYear++; lastYearAngle += (2 * Math.PI); oreCollected += residentHouses.length + residentSkyscrapers.length * 5;
                     stockPrice = Math.max(1, Math.round(stockPrice + (Math.random() - 0.47) * 4));
                     stockPriceHistory.push(stockPrice); if (stockPriceHistory.length > 50) stockPriceHistory.shift();
-                    if (isStockMarketOpen) { drawStockChart(); updateStockMarketInfo(); } updateHud();
+                    if (isStockMarketOpen) { drawStockChart(); updateStockMarketInfo(); }
+                    updateHud();
                 }
 
                 updateRobot(deltaTime); updateInteractionPrompts();
-                harvesters.forEach(h => updateHarvester(h, deltaTime)); troopers.forEach(t => updateTrooper(t, deltaTime));
-                trooperTowers.forEach(t => updateTrooperTower(t, deltaTime)); enemies.forEach(e => updateEnemy(e, deltaTime));
+                harvesters.forEach(h => updateHarvester(h, deltaTime));
+                troopers.forEach(t => updateTrooper(t, deltaTime));
+                trooperTowers.forEach(t => updateTrooperTower(t, deltaTime));
+                enemies.forEach(e => updateEnemy(e, deltaTime));
                 updateProjectiles(deltaTime); updateParticles(deltaTime); updateEnemySpawner(deltaTime); updateCompass();
             } else if (!isGameMode) {
                 handleArrowKeyControls(deltaTime); planetAngularVelocity.multiplyScalar(Math.max(0, 1.0 - rotationDamping * deltaTime));
@@ -2049,7 +2101,9 @@
                 document.exitPointerLock(); activeTower = nearbyTower;
                 const light = activeTower.children.find(c => c.isPointLight);
                 if (light) { document.getElementById('tower-light-slider').value = light.power; document.getElementById('tower-light-value').textContent = light.power; }
-                menuDisplayObject = activeTower.clone(); menuDisplayObject.scale.set(3,3,3); menuScene.add(menuDisplayObject);
+                if (renderMode === 'modern') { menuDisplayObject = ModernEngine.createDetailedTowerLight(true); }
+                else { menuDisplayObject = activeTower.clone(); menuDisplayObject.scale.set(3, 3, 3); }
+                menuScene.add(menuDisplayObject);
             } else { activeTower = null; if(menuDisplayObject) menuScene.remove(menuDisplayObject); }
         }
 
@@ -2058,8 +2112,16 @@
             isColorPickerOpen = !isColorPickerOpen; colorPickerPanel.style.display = isColorPickerOpen ? 'block' : 'none';
             if (isColorPickerOpen) {
                 document.exitPointerLock(); activeBuilding = nearbyBuilding; buildingColorPicker.value = activeBuilding.userData.color;
-                menuDisplayObject = activeBuilding.clone(); const sc = menuDisplayObject.userData.type === 'resident_skyscraper' ? 1.5 : 3;
-                menuDisplayObject.scale.set(sc, sc, sc); menuScene.add(menuDisplayObject);
+                if (renderMode === 'modern') {
+                    menuDisplayObject = activeBuilding.userData.type === 'resident_skyscraper'
+                        ? ModernEngine.createDetailedSkyscraper(activeBuilding.userData.color, true)
+                        : ModernEngine.createDetailedHouse(activeBuilding.userData.color, true);
+                } else {
+                    menuDisplayObject = activeBuilding.clone();
+                    const sc = menuDisplayObject.userData.type === 'resident_skyscraper' ? 1.5 : 3;
+                    menuDisplayObject.scale.set(sc, sc, sc);
+                }
+                menuScene.add(menuDisplayObject);
             } else { activeBuilding = null; if(menuDisplayObject) menuScene.remove(menuDisplayObject); }
         }
         function updateActiveBuildingColor(event) {
@@ -2074,7 +2136,8 @@
             if (isStockMarketOpen) {
                 document.exitPointerLock(); stockMarketSelection = 'buy'; updateStockMarketSelectionUI(); updateStockMarketInfo(); drawStockChart();
                 menuDisplayObject = buildableItems.find(i => i.name === "Trade Center").createMenuModel();
-                menuDisplayObject.scale.set(1.5, 1.5, 1.5); menuScene.add(menuDisplayObject);
+                if (renderMode === 'retro') menuDisplayObject.scale.set(1.5, 1.5, 1.5);
+                menuScene.add(menuDisplayObject);
             } else if(menuDisplayObject) menuScene.remove(menuDisplayObject);
         }
         function updateStockMarketInfo() {
@@ -2362,79 +2425,47 @@
                 p.userData.velocity.add(p.position.clone().normalize().multiplyScalar(-gravity * deltaTime));
                 p.position.add(p.userData.velocity.clone().multiplyScalar(deltaTime));
                 p.userData.life -= deltaTime;
-                if (p.userData.life <= 0) {
-                    particles.splice(i, 1);
-                    if (p.parent) p.parent.remove(p);
-                }
+                if (p.userData.life <= 0) { particles.splice(i, 1); if (p.parent) p.parent.remove(p); }
             }
         }
         
-        function createVehicleModel(colors) {
-            const group = new THREE.Group();
-            const isMod = renderMode === 'modern' && ModernEngine.initialized;
-            const bodyMat = isMod
-                ? ModernEngine.createClearcoatFlakeMaterial(colors.body, { metalness: 0.72, roughness: 0.22 })
-                : new THREE.MeshPhongMaterial({ color: colors.body });
-            const trackMat = isMod
-                ? new THREE.MeshStandardMaterial({ color: colors.track, roughness: 0.8, metalness: 0.3, normalMap: ModernEngine.textures.metal.normal })
-                : new THREE.MeshPhongMaterial({ color: colors.track });
-            const rifleMat = isMod
-                ? new THREE.MeshStandardMaterial({ color: colors.rifle, roughness: 0.25, metalness: 0.9 })
-                : new THREE.MeshPhongMaterial({ color: colors.rifle });
-
-            const body = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 3.5), bodyMat);
-            body.position.y = 0.6; group.add(body);
-            const trackL = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 4), trackMat);
-            trackL.position.set(-1.1, 0.3, 0); group.add(trackL);
-            const trackR = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 4), trackMat);
-            trackR.position.set(1.1, 0.3, 0); group.add(trackR);
-            const rifle = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.5), rifleMat);
-            rifle.rotation.x = Math.PI / 2;
-            rifle.position.set(0, 1.2, -0.5); group.add(rifle);
-
-            if (isMod) {
-                group.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+        function createVehicleModel(colors, forMenu = false) {
+            if (renderMode === 'modern' && ModernEngine.initialized) {
+                return ModernEngine.createDetailedVehicle(colors, false, forMenu);
             }
+            const group = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 3.5), new THREE.MeshPhongMaterial({ color: colors.body })); body.position.y = 0.6;
+            const trackL = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 4), new THREE.MeshPhongMaterial({ color: colors.track })); trackL.position.set(-1.1, 0.3, 0);
+            const trackR = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 4), new THREE.MeshPhongMaterial({ color: colors.track })); trackR.position.set(1.1, 0.3, 0);
+            const rifle = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.5), new THREE.MeshPhongMaterial({ color: colors.rifle }));
+            rifle.rotation.x = Math.PI / 2; rifle.position.set(0, 1.2, -0.5);
+            group.add(body, trackL, trackR, rifle);
             group.scale.set(0.4, 0.4, 0.4);
             return group;
         }
 
         function createEnemyCarModel() {
-            const enemy = createVehicleModel({ body: 0x1a1a1a, track: 0xcc0000, rifle: 0xdddddd });
+            const enemy = (renderMode === 'modern' && ModernEngine.initialized)
+                ? ModernEngine.createDetailedVehicle({ body: 0x1e2024, track: 0xcc1111, rifle: 0xdddddd }, true, false)
+                : createVehicleModel({ body: 0x1a1a1a, track: 0xcc0000, rifle: 0xdddddd });
             enemy.userData.type = 'enemy';
             enemy.userData.health = 50;
             enemy.userData.state = 'IDLE';
             return enemy;
         }
 
-        function createHarvesterTruckModel(materialOptions) {
-            const group = new THREE.Group();
-            const isMod = renderMode === 'modern' && ModernEngine.initialized;
-            const cabMat = isMod
-                ? ModernEngine.createClearcoatFlakeMaterial(materialOptions.cab || 0x0088ff, { metalness: 0.75, roughness: 0.22 })
-                : new THREE.MeshPhongMaterial({ color: materialOptions.cab || 0x0088ff });
-            const bedMat = isMod
-                ? new THREE.MeshStandardMaterial({ color: materialOptions.bed || 0xaaaaaa, map: ModernEngine.textures.metal.albedo, normalMap: ModernEngine.textures.metal.normal, roughnessMap: ModernEngine.textures.metal.roughness, metalness: 0.65, roughness: 0.4 })
-                : new THREE.MeshPhongMaterial({ color: materialOptions.bed || 0xaaaaaa });
-            const wheelMat = isMod
-                ? new THREE.MeshStandardMaterial({ color: materialOptions.wheels || 0x222222, roughness: 0.9, metalness: 0.15 })
-                : new THREE.MeshPhongMaterial({ color: materialOptions.wheels || 0x222222 });
-
-            const bed = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.5, 5), bedMat);
-            bed.position.y = 1; group.add(bed);
-            const cab = new THREE.Mesh(new THREE.BoxGeometry(2, 1.5, 1.8), cabMat);
-            cab.position.set(0, 1.75, -1.6); group.add(cab);
-
-            const wheelGeom = new THREE.CylinderGeometry(0.5, 0.5, 0.5, 16);
-            [[-1.5, 0.8, -1.5], [1.5, 0.8, -1.5], [-1.5, 0.8, 0], [1.5, 0.8, 0], [-1.5, 0.8, 1.5], [1.5, 0.8, 1.5]].forEach(pos => {
-                const wheel = new THREE.Mesh(wheelGeom, wheelMat);
-                wheel.rotation.z = Math.PI / 2;
-                wheel.position.set(pos[0], pos[1], pos[2]);
-                group.add(wheel);
-            });
-            if (isMod) {
-                group.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+        function createHarvesterTruckModel(materialOptions, forMenu = false) {
+            if (renderMode === 'modern' && ModernEngine.initialized) {
+                return ModernEngine.createDetailedHarvester(materialOptions, forMenu);
             }
+            const group = new THREE.Group();
+            const bed = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.5, 5), new THREE.MeshPhongMaterial({ color: materialOptions.bed || 0xaaaaaa })); bed.position.y = 1;
+            const cab = new THREE.Mesh(new THREE.BoxGeometry(2, 1.5, 1.8), new THREE.MeshPhongMaterial({ color: materialOptions.cab || 0x0088ff })); cab.position.set(0, 1.75, -1.6);
+            group.add(bed, cab);
+            const wheelGeom = new THREE.CylinderGeometry(0.5, 0.5, 0.5, 16), wheelMat = new THREE.MeshPhongMaterial({ color: materialOptions.wheels || 0x222222 });
+            [[-1.5, 0.8, -1.5], [1.5, 0.8, -1.5], [-1.5, 0.8, 0], [1.5, 0.8, 0], [-1.5, 0.8, 1.5], [1.5, 0.8, 1.5]].forEach(pos => {
+                const wheel = new THREE.Mesh(wheelGeom, wheelMat); wheel.rotation.z = Math.PI / 2; wheel.position.set(pos[0], pos[1], pos[2]); group.add(wheel);
+            });
             group.scale.set(0.4, 0.4, 0.4);
             return group;
         }
@@ -2443,23 +2474,23 @@
             {
                 name: "Wall",
                 cost: 1,
-                createMenuModel: () => new THREE.Mesh(new THREE.BoxGeometry(4, 2, 0.5), new THREE.MeshStandardMaterial({ color: 0xcccccc })),
+                createMenuModel: () => (renderMode === 'modern' && ModernEngine.initialized)
+                    ? ModernEngine.createDetailedWall(true)
+                    : new THREE.Mesh(new THREE.BoxGeometry(4, 2, 0.5), new THREE.MeshStandardMaterial({ color: 0xcccccc })),
                 createGameObject: () => {
-                    const mat = (renderMode === 'modern' && ModernEngine.initialized)
-                        ? new THREE.MeshStandardMaterial({ color: 0xaaaaaa, map: ModernEngine.textures.rock.albedo, normalMap: ModernEngine.textures.rock.normal, roughnessMap: ModernEngine.textures.rock.roughness, aoMap: ModernEngine.textures.rock.ao, roughness: 0.78, metalness: 0.2 })
-                        : new THREE.MeshPhongMaterial({ color: 0xaaaaaa });
-                    const wall = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 0.75), mat);
+                    const wall = (renderMode === 'modern' && ModernEngine.initialized)
+                        ? ModernEngine.createDetailedWall(false)
+                        : new THREE.Mesh(new THREE.BoxGeometry(6, 3, 0.75), new THREE.MeshPhongMaterial({ color: 0xaaaaaa }));
                     wall.userData.type = 'wall';
-                    if (renderMode === 'modern') { wall.castShadow = true; wall.receiveShadow = true; }
                     return wall;
                 }
             },
             {
                 name: "Harvester Truck",
                 cost: 5,
-                createMenuModel: () => createHarvesterTruckModel({ cab: 0x33aaff, bed: 0xcccccc, wheels: 0x333333 }),
+                createMenuModel: () => createHarvesterTruckModel({ cab: 0x33aaff, bed: 0xcccccc, wheels: 0x333333 }, true),
                 createGameObject: () => {
-                    const truck = createHarvesterTruckModel({ cab: 0x0055cc, bed: 0x777777, wheels: 0x111111 });
+                    const truck = createHarvesterTruckModel({ cab: 0x0055cc, bed: 0x777777, wheels: 0x111111 }, false);
                     truck.userData.type = 'harvester'; truck.userData.health = 50; truck.userData.state = 'IDLE'; truck.userData.backupTimer = 0;
                     return truck;
                 }
@@ -2467,9 +2498,9 @@
             {
                 name: "Trooper Car",
                 cost: 5,
-                createMenuModel: () => createVehicleModel({ body: 0x00994C, track: 0xcccccc, rifle: 0xaaaaaa }),
+                createMenuModel: () => createVehicleModel({ body: 0x00994C, track: 0xcccccc, rifle: 0xaaaaaa }, true),
                 createGameObject: () => {
-                    const trooper = createVehicleModel({ body: 0x00994C, track: 0xeeeeee, rifle: 0x888888 });
+                    const trooper = createVehicleModel({ body: 0x00994C, track: 0xeeeeee, rifle: 0x888888 }, false);
                     trooper.userData.type = 'trooper'; trooper.userData.health = 100; trooper.userData.state = 'IDLE';
                     return trooper;
                 }
@@ -2477,14 +2508,18 @@
             {
                 name: "Pyramid Power Station",
                 cost: 5,
-                createMenuModel: () => new THREE.Mesh(new THREE.ConeGeometry(2, 3, 4), new THREE.MeshStandardMaterial({ color: 0xffff00 })),
+                createMenuModel: () => (renderMode === 'modern' && ModernEngine.initialized)
+                    ? ModernEngine.createDetailedPyramid(true)
+                    : new THREE.Mesh(new THREE.ConeGeometry(2, 3, 4), new THREE.MeshStandardMaterial({ color: 0xffff00 })),
                 createGameObject: () => {
-                    const mat = (renderMode === 'modern' && ModernEngine.initialized)
-                        ? ModernEngine.createClearcoatFlakeMaterial(0xd4b012, { metalness: 0.85, roughness: 0.2 })
-                        : new THREE.MeshPhongMaterial({ color: 0xcccc00 });
-                    const pyramid = new THREE.Mesh(new THREE.ConeGeometry(3, 4.5, 4), mat);
-                    pyramid.userData.type = 'pyramid'; pyramid.userData.health = 150; pyramid.position.y = 2.25;
-                    if (renderMode === 'modern') { pyramid.castShadow = true; pyramid.receiveShadow = true; }
+                    let pyramid;
+                    if (renderMode === 'modern' && ModernEngine.initialized) {
+                        pyramid = ModernEngine.createDetailedPyramid(false);
+                    } else {
+                        pyramid = new THREE.Mesh(new THREE.ConeGeometry(3, 4.5, 4), new THREE.MeshPhongMaterial({ color: 0xcccc00 }));
+                        pyramid.position.y = 2.25;
+                    }
+                    pyramid.userData.type = 'pyramid'; pyramid.userData.health = 150;
                     return pyramid;
                 }
             },
@@ -2492,26 +2527,24 @@
                 name: "Tower Light Station",
                 cost: 5,
                 createMenuModel: () => {
+                    if (renderMode === 'modern' && ModernEngine.initialized) return ModernEngine.createDetailedTowerLight(true);
                     const group = new THREE.Group();
                     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 4), new THREE.MeshStandardMaterial({ color: 0x999999 }));
                     const light = new THREE.Mesh(new THREE.SphereGeometry(0.5), new THREE.MeshBasicMaterial({ color: 0xffffaa }));
-                    light.position.y = 2; group.add(pole, light);
-                    return group;
+                    light.position.y = 2; group.add(pole, light); return group;
                 },
                 createGameObject: () => {
-                    const group = new THREE.Group();
-                    group.userData.type = 'tower';
-                    const isMod = renderMode === 'modern' && ModernEngine.initialized;
-                    const poleMat = isMod ? new THREE.MeshStandardMaterial({ color: 0x777777, metalness: 0.8, roughness: 0.35, normalMap: ModernEngine.textures.metal.normal }) : new THREE.MeshPhongMaterial({ color: 0x777777 });
-                    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 5), poleMat); pole.position.y = 2.5;
-                    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 0.4), poleMat); base.position.y = 0.2;
-                    const towerLight = new THREE.PointLight(0xffffee, 3000, 150); towerLight.position.y = 5.5;
-                    if (isMod) {
-                        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.45, 16, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(4.0, 3.8, 2.8) }));
-                        bulb.position.y = 5.2; group.add(bulb);
-                        pole.castShadow = true; base.castShadow = true;
+                    let group;
+                    if (renderMode === 'modern' && ModernEngine.initialized) {
+                        group = ModernEngine.createDetailedTowerLight(false);
+                    } else {
+                        group = new THREE.Group();
+                        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 5), new THREE.MeshPhongMaterial({ color: 0x777777 })); pole.position.y = 2.5;
+                        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 0.4), new THREE.MeshPhongMaterial({ color: 0x777777 })); base.position.y = 0.2;
+                        const towerLight = new THREE.PointLight(0xffffee, 3000, 150); towerLight.position.y = 5.5;
+                        group.add(pole, base, towerLight);
                     }
-                    group.add(pole, base, towerLight);
+                    group.userData.type = 'tower';
                     return group;
                 }
             },
@@ -2519,22 +2552,23 @@
                 name: "Trooper Tower",
                 cost: 15,
                 createMenuModel: () => {
+                    if (renderMode === 'modern' && ModernEngine.initialized) return ModernEngine.createDetailedTrooperTower(true);
                     const group = new THREE.Group();
                     const base = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2, 1, 8), new THREE.MeshStandardMaterial({color: 0x555555}));
                     const head = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 16), new THREE.MeshStandardMaterial({color: 0x00994C}));
-                    head.position.y = 1; group.add(base, head);
-                    return group;
+                    head.position.y = 1; group.add(base, head); return group;
                 },
                 createGameObject: () => {
-                    const group = new THREE.Group();
+                    let group;
+                    if (renderMode === 'modern' && ModernEngine.initialized) {
+                        group = ModernEngine.createDetailedTrooperTower(false);
+                    } else {
+                        group = new THREE.Group();
+                        const base = new THREE.Mesh(new THREE.CylinderGeometry(2, 2.5, 2, 8), new THREE.MeshPhongMaterial({color: 0x444444})); base.position.y = 1;
+                        const head = new THREE.Mesh(new THREE.SphereGeometry(1.5, 16, 16), new THREE.MeshPhongMaterial({color: 0x00773C})); head.position.y = 2.5; head.name = 'turretHead';
+                        group.add(base, head);
+                    }
                     group.userData.type = 'trooper_tower'; group.userData.health = 200;
-                    const isMod = renderMode === 'modern' && ModernEngine.initialized;
-                    const baseMat = isMod ? new THREE.MeshStandardMaterial({ color: 0x444444, map: ModernEngine.textures.metal.albedo, normalMap: ModernEngine.textures.metal.normal, roughness: 0.5, metalness: 0.7 }) : new THREE.MeshPhongMaterial({color: 0x444444});
-                    const headMat = isMod ? ModernEngine.createClearcoatFlakeMaterial(0x008844, { metalness: 0.75, roughness: 0.22 }) : new THREE.MeshPhongMaterial({color: 0x00773C});
-                    const base = new THREE.Mesh(new THREE.CylinderGeometry(2, 2.5, 2, 8), baseMat); base.position.y = 1;
-                    const head = new THREE.Mesh(new THREE.SphereGeometry(1.5, 16, 16), headMat); head.position.y = 2.5; head.name = 'turretHead';
-                    if (isMod) { base.castShadow = true; base.receiveShadow = true; head.castShadow = true; head.receiveShadow = true; }
-                    group.add(base, head);
                     return group;
                 }
             },
@@ -2542,53 +2576,56 @@
                 name: "Resident House",
                 cost: 10,
                 createMenuModel: () => {
+                    if (renderMode === 'modern' && ModernEngine.initialized) return ModernEngine.createDetailedHouse('#8B4513', true);
                     const group = new THREE.Group();
                     const body = new THREE.Mesh(new THREE.BoxGeometry(3, 2, 3.5), new THREE.MeshStandardMaterial({color: 0x8B4513}));
                     const roof = new THREE.Mesh(new THREE.ConeGeometry(2, 1.5, 4), new THREE.MeshStandardMaterial({color: 0x5a2d0c}));
-                    roof.rotation.y = Math.PI / 4; roof.position.y = 1.75; group.add(body, roof);
-                    return group;
+                    roof.rotation.y = Math.PI / 4; roof.position.y = 1.75; group.add(body, roof); return group;
                 },
                 createGameObject: () => {
-                    const group = new THREE.Group(), defaultColor = '#8B4513';
-                    group.userData.type = 'resident_house'; group.userData.health = 200; group.userData.color = defaultColor;
-                    const isMod = renderMode === 'modern' && ModernEngine.initialized;
-                    const bodyMat = isMod ? new THREE.MeshStandardMaterial({ color: defaultColor, map: ModernEngine.textures.bark.albedo, normalMap: ModernEngine.textures.bark.normal, roughness: 0.78, aoMap: ModernEngine.textures.bark.ao }) : new THREE.MeshPhongMaterial({color: defaultColor});
-                    const roofMat = isMod ? new THREE.MeshStandardMaterial({ color: 0x5a2d0c, normalMap: ModernEngine.textures.rock.normal, roughness: 0.7 }) : new THREE.MeshPhongMaterial({color: 0x5a2d0c});
-                    const body = new THREE.Mesh(new THREE.BoxGeometry(3, 2, 3.5), bodyMat); body.name = "mainBody"; body.position.y = 1;
-                    const roof = new THREE.Mesh(new THREE.ConeGeometry(2, 1.5, 4), roofMat); roof.rotation.y = Math.PI / 4; roof.position.y = 2.75;
-                    if (isMod) { body.castShadow = true; body.receiveShadow = true; roof.castShadow = true; roof.receiveShadow = true; }
-                    group.add(body, roof);
-                    const windowMat = new THREE.MeshBasicMaterial({ color: isMod ? new THREE.Color(2.4, 2.2, 1.2) : 0xffffaa }), windowGeom = new THREE.BoxGeometry(0.6, 0.5, 0.1);
-                    const window1 = new THREE.Mesh(windowGeom, windowMat); window1.position.set(-0.7, 1.2, 1.8);
-                    const window2 = new THREE.Mesh(windowGeom, windowMat); window2.position.set(0.7, 1.2, 1.8);
-                    const light = new THREE.PointLight(0xffffaa, 50, 20); light.position.y = 2;
-                    group.add(window1, window2, light);
+                    let group;
+                    if (renderMode === 'modern' && ModernEngine.initialized) {
+                        group = ModernEngine.createDetailedHouse('#8B4513', false);
+                    } else {
+                        group = new THREE.Group(); const defaultColor = '#8B4513'; group.userData.color = defaultColor;
+                        const body = new THREE.Mesh(new THREE.BoxGeometry(3, 2, 3.5), new THREE.MeshPhongMaterial({color: defaultColor})); body.name = "mainBody"; body.position.y = 1;
+                        const roof = new THREE.Mesh(new THREE.ConeGeometry(2, 1.5, 4), new THREE.MeshPhongMaterial({color: 0x5a2d0c})); roof.rotation.y = Math.PI / 4; roof.position.y = 2.75;
+                        const windowMat = new THREE.MeshBasicMaterial({ color: 0xffffaa }), windowGeom = new THREE.BoxGeometry(0.6, 0.5, 0.1);
+                        const w1 = new THREE.Mesh(windowGeom, windowMat); w1.position.set(-0.7, 1.2, 1.8);
+                        const w2 = new THREE.Mesh(windowGeom, windowMat); w2.position.set(0.7, 1.2, 1.8);
+                        const light = new THREE.PointLight(0xffffaa, 50, 20); light.position.y = 2;
+                        group.add(body, roof, w1, w2, light);
+                    }
+                    group.userData.type = 'resident_house'; group.userData.health = 200;
                     return group;
                 }
             },
             {
                 name: "Trade Center",
                 cost: 10,
-                createMenuModel: () => new THREE.Mesh(new THREE.BoxGeometry(2, 8, 2), new THREE.MeshStandardMaterial({color: 0x00ffff, metalness: 0.5, roughness: 0.2})),
+                createMenuModel: () => (renderMode === 'modern' && ModernEngine.initialized)
+                    ? ModernEngine.createDetailedTradeCenter(true)
+                    : new THREE.Mesh(new THREE.BoxGeometry(2, 8, 2), new THREE.MeshStandardMaterial({color: 0x00ffff, metalness: 0.5, roughness: 0.2})),
                 createGameObject: () => {
-                    const skyscraper = new THREE.Group();
-                    skyscraper.userData.type = 'trade_center'; skyscraper.userData.health = 500;
-                    const isMod = renderMode === 'modern' && ModernEngine.initialized;
-                    const buildingMat = isMod ? ModernEngine.createClearcoatFlakeMaterial(0x77aaff, { metalness: 0.85, roughness: 0.12 }) : new THREE.MeshPhongMaterial({color: 0x77aaff, shininess: 90});
-                    const mainBody = new THREE.Mesh(new THREE.BoxGeometry(4, 15, 4), buildingMat); mainBody.position.y = 7.5;
-                    if (isMod) { mainBody.castShadow = true; mainBody.receiveShadow = true; }
-                    skyscraper.add(mainBody);
-                    const windowMat = new THREE.MeshBasicMaterial({ color: isMod ? new THREE.Color(2.2, 2.2, 1.8) : 0xffffdd }), windowGeom = new THREE.BoxGeometry(0.1, 0.5, 3);
-                    for (let y = 2; y < 14; y += 1.5) {
-                        const w1 = new THREE.Mesh(windowGeom, windowMat); w1.position.set(2.05, y, 0);
-                        const w2 = new THREE.Mesh(windowGeom, windowMat); w2.position.set(-2.05, y, 0);
-                        const w3 = new THREE.Mesh(windowGeom.clone().rotateY(Math.PI/2), windowMat); w3.position.set(0, y, 2.05);
-                        const w4 = new THREE.Mesh(windowGeom.clone().rotateY(Math.PI/2), windowMat); w4.position.set(0, y, -2.05);
-                        skyscraper.add(w1, w2, w3, w4);
+                    let skyscraper;
+                    if (renderMode === 'modern' && ModernEngine.initialized) {
+                        skyscraper = ModernEngine.createDetailedTradeCenter(false);
+                    } else {
+                        skyscraper = new THREE.Group();
+                        const mainBody = new THREE.Mesh(new THREE.BoxGeometry(4, 15, 4), new THREE.MeshPhongMaterial({color: 0x77aaff, shininess: 90})); mainBody.position.y = 7.5; skyscraper.add(mainBody);
+                        const windowMat = new THREE.MeshBasicMaterial({ color: 0xffffdd }), windowGeom = new THREE.BoxGeometry(0.1, 0.5, 3);
+                        for (let y = 2; y < 14; y += 1.5) {
+                            const w1 = new THREE.Mesh(windowGeom, windowMat); w1.position.set(2.05, y, 0);
+                            const w2 = new THREE.Mesh(windowGeom, windowMat); w2.position.set(-2.05, y, 0);
+                            const w3 = new THREE.Mesh(windowGeom.clone().rotateY(Math.PI/2), windowMat); w3.position.set(0, y, 2.05);
+                            const w4 = new THREE.Mesh(windowGeom.clone().rotateY(Math.PI/2), windowMat); w4.position.set(0, y, -2.05);
+                            skyscraper.add(w1, w2, w3, w4);
+                        }
+                        const light1 = new THREE.PointLight(0xffffdd, 200, 40); light1.position.y = 5;
+                        const light2 = new THREE.PointLight(0xffffdd, 200, 40); light2.position.y = 12;
+                        skyscraper.add(light1, light2);
                     }
-                    const light1 = new THREE.PointLight(0xffffdd, 200, 40); light1.position.y = 5;
-                    const light2 = new THREE.PointLight(0xffffdd, 200, 40); light2.position.y = 12;
-                    skyscraper.add(light1, light2);
+                    skyscraper.userData.type = 'trade_center'; skyscraper.userData.health = 500;
                     return skyscraper;
                 }
             },
@@ -2596,33 +2633,32 @@
                 name: "Resident Skyscraper",
                 cost: 25,
                 createMenuModel: () => {
+                    if (renderMode === 'modern' && ModernEngine.initialized) return ModernEngine.createDetailedSkyscraper('#e0e0e0', true);
                     const group = new THREE.Group();
                     const body = new THREE.Mesh(new THREE.BoxGeometry(2, 12, 2), new THREE.MeshStandardMaterial({color: 0xc0c0c0}));
                     const top = new THREE.Mesh(new THREE.CylinderGeometry(0, 1.5, 2, 4), new THREE.MeshStandardMaterial({color: 0xeeeeff}));
-                    top.position.y = 7; group.add(body, top);
-                    return group;
+                    top.position.y = 7; group.add(body, top); return group;
                 },
                 createGameObject: () => {
-                    const skyscraper = new THREE.Group(), defaultColor = '#e0e0e0';
-                    skyscraper.userData.type = 'resident_skyscraper'; skyscraper.userData.health = 800; skyscraper.userData.annualIncome = 5; skyscraper.userData.color = defaultColor;
-                    const isMod = renderMode === 'modern' && ModernEngine.initialized;
-                    const buildingMat = isMod
-                        ? new THREE.MeshPhysicalMaterial({ color: defaultColor, map: ModernEngine.textures.metal.albedo, normalMap: ModernEngine.textures.metal.normal, roughnessMap: ModernEngine.textures.metal.roughness, metalness: 0.78, roughness: 0.18, clearcoat: 0.85, envMapIntensity: 1.4 })
-                        : new THREE.MeshPhongMaterial({color: defaultColor, shininess: 80});
-                    const mainBody = new THREE.Mesh(new THREE.BoxGeometry(5, 25, 5), buildingMat); mainBody.name = "mainBody"; mainBody.position.y = 12.5;
-                    if (isMod) { mainBody.castShadow = true; mainBody.receiveShadow = true; }
-                    skyscraper.add(mainBody);
-                    const windowMat = new THREE.MeshBasicMaterial({ color: isMod ? new THREE.Color(1.6, 2.2, 2.6) : 0xd4f1f9 }), windowGeom = new THREE.BoxGeometry(3.5, 0.6, 0.1);
-                    for (let y = 2; y < 24; y += 1.5) {
-                        const w1 = new THREE.Mesh(windowGeom, windowMat); w1.position.set(0, y, 2.55);
-                        const w2 = new THREE.Mesh(windowGeom, windowMat); w2.position.set(0, y, -2.55);
-                        const w3 = new THREE.Mesh(windowGeom.clone().rotateY(Math.PI/2), windowMat); w3.position.set(2.55, y, 0);
-                        const w4 = new THREE.Mesh(windowGeom.clone().rotateY(Math.PI/2), windowMat); w4.position.set(-2.55, y, 0);
-                        skyscraper.add(w1, w2, w3, w4);
+                    let skyscraper;
+                    if (renderMode === 'modern' && ModernEngine.initialized) {
+                        skyscraper = ModernEngine.createDetailedSkyscraper('#e0e0e0', false);
+                    } else {
+                        skyscraper = new THREE.Group(); const defaultColor = '#e0e0e0'; skyscraper.userData.color = defaultColor;
+                        const mainBody = new THREE.Mesh(new THREE.BoxGeometry(5, 25, 5), new THREE.MeshPhongMaterial({color: defaultColor, shininess: 80})); mainBody.name = "mainBody"; mainBody.position.y = 12.5; skyscraper.add(mainBody);
+                        const windowMat = new THREE.MeshBasicMaterial({ color: 0xd4f1f9 }), windowGeom = new THREE.BoxGeometry(3.5, 0.6, 0.1);
+                        for (let y = 2; y < 24; y += 1.5) {
+                            const w1 = new THREE.Mesh(windowGeom, windowMat); w1.position.set(0, y, 2.55);
+                            const w2 = new THREE.Mesh(windowGeom, windowMat); w2.position.set(0, y, -2.55);
+                            const w3 = new THREE.Mesh(windowGeom.clone().rotateY(Math.PI/2), windowMat); w3.position.set(2.55, y, 0);
+                            const w4 = new THREE.Mesh(windowGeom.clone().rotateY(Math.PI/2), windowMat); w4.position.set(-2.55, y, 0);
+                            skyscraper.add(w1, w2, w3, w4);
+                        }
+                        const light1 = new THREE.PointLight(0xd4f1f9, 300, 60); light1.position.y = 8;
+                        const light2 = new THREE.PointLight(0xd4f1f9, 300, 60); light2.position.y = 20;
+                        skyscraper.add(light1, light2);
                     }
-                    const light1 = new THREE.PointLight(0xd4f1f9, 300, 60); light1.position.y = 8;
-                    const light2 = new THREE.PointLight(0xd4f1f9, 300, 60); light2.position.y = 20;
-                    skyscraper.add(light1, light2);
+                    skyscraper.userData.type = 'resident_skyscraper'; skyscraper.userData.health = 800; skyscraper.userData.annualIncome = 5;
                     return skyscraper;
                 }
             },
@@ -2630,26 +2666,23 @@
                 name: "Watch Tower",
                 cost: 15,
                 createMenuModel: () => {
+                    if (renderMode === 'modern' && ModernEngine.initialized) return ModernEngine.createDetailedWatchTower(true);
                     const group = new THREE.Group();
                     const base = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2, 15, 8), new THREE.MeshStandardMaterial({color: 0x444444}));
                     const platform = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 1, 8), new THREE.MeshStandardMaterial({color: 0x666666}));
-                    platform.position.y = 8; group.add(base, platform);
-                    return group;
+                    platform.position.y = 8; group.add(base, platform); return group;
                 },
                 createGameObject: () => {
-                    const towerHeight = 10, group = new THREE.Group();
-                    group.userData.type = 'watch_tower'; group.userData.health = 1000; group.userData.topY = towerHeight;
-                    const isMod = renderMode === 'modern' && ModernEngine.initialized;
-                    const mainMat = isMod
-                        ? new THREE.MeshStandardMaterial({ color: 0x3d3d3d, map: ModernEngine.textures.metal.albedo, normalMap: ModernEngine.textures.metal.normal, roughnessMap: ModernEngine.textures.metal.roughness, metalness: 0.7, roughness: 0.4 })
-                        : new THREE.MeshPhongMaterial({color: 0x3d3d3d});
-                    const column = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, towerHeight, 10), mainMat); column.position.y = towerHeight / 2;
-                    if (isMod) { column.castShadow = true; column.receiveShadow = true; }
-                    group.add(column);
-                    const railing = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.1, 8, 32), mainMat);
-                    railing.position.y = towerHeight + 0.6; railing.rotation.x = Math.PI / 2;
-                    if (isMod) { railing.castShadow = true; railing.receiveShadow = true; }
-                    group.add(railing);
+                    let group;
+                    if (renderMode === 'modern' && ModernEngine.initialized) {
+                        group = ModernEngine.createDetailedWatchTower(false);
+                    } else {
+                        const towerHeight = 10; group = new THREE.Group(); group.userData.topY = towerHeight;
+                        const mainMat = new THREE.MeshPhongMaterial({color: 0x3d3d3d});
+                        const column = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, towerHeight, 10), mainMat); column.position.y = towerHeight / 2; group.add(column);
+                        const railing = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.1, 8, 32), mainMat); railing.position.y = towerHeight + 0.6; railing.rotation.x = Math.PI / 2; group.add(railing);
+                    }
+                    group.userData.type = 'watch_tower'; group.userData.health = 1000;
                     return group;
                 }
             },
